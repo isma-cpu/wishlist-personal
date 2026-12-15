@@ -203,7 +203,7 @@
         <button id="multi-compare-btn" onclick="openCompareModal()" class="text-sky-400 hover:text-sky-300 text-sm font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer" title="Ver las fotos seleccionadas una al lado de otra (selecciona 2 o más)">
             ⚖️ Comparar
         </button>
-        <button onclick="reorderSelectedToFront()" class="text-amber-400 hover:text-amber-300 text-sm font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer" title="Poner las seleccionadas al principio de esta colección">
+        <button id="multi-reorder-btn" onclick="openReorderMenu(event)" class="text-amber-400 hover:text-amber-300 text-sm font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer" title="Mover las seleccionadas al principio, al medio o al final de su colección, en el orden en que las seleccionaste">
             ⬆️ Reordenar
         </button>
         <button onclick="openMoveMultiModal()" class="text-blue-400 hover:text-blue-300 text-sm font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer">
@@ -229,6 +229,14 @@
         </div>
         <p class="px-4 pt-2 text-[10px] text-zinc-500">Rueda del ratón para hacer zoom · arrastra para mover · doble clic para acercar/restablecer · ✕ para quitar una foto de la comparación</p>
         <div id="compare-grid" class="flex-1 min-h-0 grid gap-3 p-4 overflow-y-auto" style="grid-auto-rows: minmax(16rem, 1fr);"></div>
+    </div>
+
+    <!-- Reordenar las fotos seleccionadas: elegir dónde (principio / medio / final) -->
+    <div id="reorder-menu" class="hidden fixed z-[95] bg-zinc-900 border border-amber-400/70 rounded-2xl shadow-[0_0_20px_rgba(251,191,36,0.25)] p-2 w-60">
+        <div class="px-2 pt-1 pb-2 text-[10px] text-zinc-400 uppercase tracking-wider leading-snug">¿Dónde las pongo? <span class="normal-case tracking-normal text-zinc-500">Se colocan en el orden en que las seleccionaste (1, 2, 3…).</span></div>
+        <button onclick="reorderSelected('start')" class="w-full text-left px-3 py-2 rounded-xl text-sm font-bold text-amber-300 hover:bg-amber-400 hover:text-black cursor-pointer">⬆️ Al principio</button>
+        <button onclick="reorderSelected('middle')" class="w-full text-left px-3 py-2 rounded-xl text-sm font-bold text-amber-300 hover:bg-amber-400 hover:text-black cursor-pointer">↕️ En el medio</button>
+        <button onclick="reorderSelected('end')" class="w-full text-left px-3 py-2 rounded-xl text-sm font-bold text-amber-300 hover:bg-amber-400 hover:text-black cursor-pointer">⬇️ Al final</button>
     </div>
 
     <!-- Quitar fotos repetidas de la Wishlist: vista previa antes de borrar -->
@@ -2215,8 +2223,18 @@
                 element.classList.add('selected-card');
                 if (btn) { btn.classList.add('bg-[#39FF14]', 'border-[#39FF14]', 'text-black', 'opacity-100'); btn.classList.remove('bg-black/40', 'border-white/50', 'text-transparent', 'opacity-40'); }
             }
+            refreshSelectionNumbers();
             updateActionBar();
         };
+        // Cada tarjeta seleccionada muestra su número de orden de selección (1, 2, 3…) en vez de ✓ - es el orden
+        // en que se colocarán al reordenarlas.
+        function refreshSelectionNumbers() {
+            const order = [...selectedItems];
+            document.querySelectorAll('.select-check-btn[data-sel-key]').forEach(b => {
+                const n = order.indexOf(b.dataset.selKey) + 1;
+                b.textContent = n ? String(n) : '✓';
+            });
+        }
 
         function updateActionBar() {
             const bar = document.getElementById('multi-action-bar');
@@ -2225,6 +2243,7 @@
                 bar.classList.remove('hidden'); bar.classList.add('flex');
             } else {
                 bar.classList.add('hidden'); bar.classList.remove('flex');
+                closeReorderMenu();
             }
         }
 
@@ -2505,25 +2524,41 @@
             saveDB();
         }
 
-        // Pone las fotos seleccionadas al principio de su colección (mantiene su orden relativo entre ellas), colección por colección.
-        window.reorderSelectedToFront = function() {
+        // Reordenar las seleccionadas: al principio, en el medio o al final de su colección (colección por colección),
+        // colocadas en el MISMO ORDEN en que se fueron seleccionando (selectedItems conserva el orden de inserción).
+        window.openReorderMenu = function(event) {
+            if (event) event.stopPropagation();
+            const menu = document.getElementById('reorder-menu');
+            if (!menu.classList.contains('hidden')) { closeReorderMenu(); return; }
+            menu.classList.remove('hidden');
+            const r = document.getElementById('multi-reorder-btn').getBoundingClientRect();
+            const mr = menu.getBoundingClientRect();
+            menu.style.left = Math.max(8, Math.min(window.innerWidth - mr.width - 8, r.left + r.width / 2 - mr.width / 2)) + 'px';
+            menu.style.top = Math.max(8, r.top - mr.height - 14) + 'px';
+        };
+        function closeReorderMenu() { document.getElementById('reorder-menu').classList.add('hidden'); }
+        document.addEventListener('click', e => { if (!e.target.closest('#reorder-menu') && !e.target.closest('#multi-reorder-btn')) closeReorderMenu(); });
+        window.reorderSelected = function(where) {
+            closeReorderMenu();
             if (!selectedItems.size) return;
             const byCol = {};
-            selectedItems.forEach(key => {
+            selectedItems.forEach(key => { // en orden de selección
                 const [c, i] = key.split('|');
-                if (!byCol[c]) byCol[c] = [];
-                byCol[c].push(parseInt(i));
+                const idx = parseInt(i);
+                if (!Array.isArray(db[c]) || !db[c][idx]) return;
+                (byCol[c] = byCol[c] || []).push(idx);
             });
             for (const c in byCol) {
-                const indices = byCol[c].slice().sort((a, b) => a - b);
-                const picked = indices.map(i => db[c][i]);
-                indices.slice().sort((a, b) => b - a).forEach(i => db[c].splice(i, 1));
-                db[c].unshift(...picked);
+                const picked = byCol[c].map(i => db[c][i]);
+                byCol[c].slice().sort((a, b) => b - a).forEach(i => db[c].splice(i, 1));
+                const at = where === 'end' ? db[c].length : where === 'middle' ? Math.floor(db[c].length / 2) : 0;
+                db[c].splice(at, 0, ...picked);
             }
             selectedItems.clear();
             updateActionBar();
             saveDB();
         };
+        window.reorderSelectedToFront = function() { reorderSelected('start'); };
 
         function showView(viewId) {
             currentView = viewId;
@@ -3584,8 +3619,9 @@
             const favActive = !!item.fav;
             const favBtn = `<button onclick="event.stopPropagation(); toggleFav('${colId}', ${index}, event)" title="Destacar"
                     class="action-btn absolute top-1 left-1 z-30 w-7 h-7 flex items-center justify-center rounded-xl text-sm leading-none transition-all ${favActive ? 'bg-black/70 opacity-100 drop-shadow-[0_0_4px_rgba(250,204,21,0.8)]' : 'bg-black/40 opacity-30 grayscale hover:opacity-90 hover:grayscale-0'}">⭐</button>`;
-            const selectBtn = `<button onclick="event.stopPropagation(); toggleSelection('${colId}', ${index}, this.closest('.image-card-draggable'))" title="Seleccionar producto"
-                    class="select-check-btn action-btn absolute top-1 right-1 z-30 w-6 h-6 flex items-center justify-center rounded-full border-2 text-[11px] font-bold transition-all ${isSelected ? 'bg-[#39FF14] border-[#39FF14] text-black opacity-100' : 'bg-black/40 border-white/50 text-transparent opacity-40 hover:opacity-90'}">✓</button>`;
+            const selOrder = isSelected ? [...selectedItems].indexOf(`${colId}|${index}`) + 1 : 0;
+            const selectBtn = `<button onclick="event.stopPropagation(); toggleSelection('${colId}', ${index}, this.closest('.image-card-draggable'))" title="Seleccionar producto" data-sel-key="${colId}|${index}"
+                    class="select-check-btn action-btn absolute top-1 right-1 z-30 w-6 h-6 flex items-center justify-center rounded-full border-2 text-[11px] font-bold transition-all ${isSelected ? 'bg-[#39FF14] border-[#39FF14] text-black opacity-100' : 'bg-black/40 border-white/50 text-transparent opacity-40 hover:opacity-90'}">${selOrder || '✓'}</button>`;
 
             div.innerHTML = `
                 <div class="absolute inset-0 z-0" ${dragAttrs}></div>
