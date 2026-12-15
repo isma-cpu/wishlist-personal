@@ -231,6 +231,20 @@
         <div id="compare-grid" class="flex-1 min-h-0 grid gap-3 p-4 overflow-y-auto" style="grid-auto-rows: minmax(16rem, 1fr);"></div>
     </div>
 
+    <!-- Quitar fotos repetidas de la Wishlist: vista previa antes de borrar -->
+    <div id="dupes-modal" class="fixed inset-0 bg-black/95 hidden z-[240] flex-col backdrop-blur-md">
+        <div class="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-zinc-800">
+            <h3 class="text-lg font-black tracking-wider text-[#39FF14] uppercase">🧹 Fotos repetidas</h3>
+            <span id="dupes-summary" class="text-xs text-zinc-400"></span>
+            <div class="ml-auto flex items-center gap-2">
+                <button onclick="closeDuplicatesFinder()" class="px-3 py-1.5 text-[11px] font-bold uppercase text-zinc-300 border border-zinc-700 rounded-full hover:border-white hover:text-white cursor-pointer">Cancelar</button>
+                <button id="dupes-confirm-btn" onclick="confirmRemoveDuplicates()" class="px-3 py-1.5 text-[11px] font-bold uppercase text-black bg-[#39FF14] rounded-full hover:bg-[#5dff3f] cursor-pointer">Borrar marcadas</button>
+            </div>
+        </div>
+        <p class="px-4 pt-2 text-[11px] text-zinc-500">Solo se comparan fotos de la MISMA colección (o subcolección). De cada pareja se queda la de más arriba y se borra la de más abajo. Desmarca las que no quieras borrar. Antes de borrar se descarga una copia de seguridad.</p>
+        <div id="dupes-body" class="flex-1 min-h-0 overflow-y-auto p-4 space-y-6"></div>
+    </div>
+
     <div id="view-wishlist" class="w-full flex flex-col md:flex-row pt-16">
     <aside class="w-full md:w-72 bg-[#0a0a0a] p-6 border-b md:border-b-0 md:border-r border-zinc-800 flex flex-col shrink-0 md:sticky md:top-16 md:h-[calc(100vh-4rem)] overflow-y-auto">
         <div class="mb-6 cursor-pointer group" onclick="showView('home')" title="Volver al inicio">
@@ -246,6 +260,10 @@
             </button>
 
             <div class="grid grid-cols-2 gap-2">
+                <button onclick="openDuplicatesFinder()" class="w-full py-1.5 border border-zinc-700 text-zinc-400 text-[10px] uppercase rounded-full hover:border-[#39FF14] hover:text-[#39FF14] transition-colors flex flex-col items-center cursor-pointer col-span-2" title="Busca fotos repetidas dentro de una misma colección y te deja borrar las de más abajo">
+                    <span>🧹</span>
+                    <span>Quitar repetidos</span>
+                </button>
                 <button onclick="exportBackupJSON()" class="w-full py-1.5 border border-zinc-700 text-zinc-400 text-[10px] uppercase rounded-full hover:border-blue-400 hover:text-blue-400 transition-colors flex flex-col items-center cursor-pointer" title="Guarda Wishlist, la biblioteca de Crear Pedido y los Pedidos guardados, todo en un archivo">
                     <span>💾</span>
                     <span>Exportar todo (JSON)</span>
@@ -1458,6 +1476,8 @@
                 return;
             }
 
+            // Solo se pega en la Wishlist si su pestaña está a la vista (antes también pegaba desde "Pedidos").
+            if (document.getElementById('view-wishlist').classList.contains('hidden')) return;
             if (currentView === 'home') {
                 alert("Debes entrar a una colección (ej: Shorts, Camisetas...) para poder pegar una imagen.");
                 return;
@@ -2207,6 +2227,133 @@
                 bar.classList.add('hidden'); bar.classList.remove('flex');
             }
         }
+
+        // --- QUITAR FOTOS REPETIDAS (Wishlist) ---
+        // Dentro de cada lista (colección, subcolección o Conseguidas, por separado) busca fotos que sean LA MISMA
+        // imagen: o el mismo archivo exacto, o la misma foto guardada en otro formato (p.ej. la copia que vuelve de
+        // la nube en WebP), comparando una miniatura de 32x32 píxeles con un margen muy estricto. Fotos parecidas
+        // pero distintas (otro ángulo, otra camiseta) no cuentan. Se queda la de más arriba y se borra la de abajo;
+        // si la de abajo tenía nombre/número, parche, destacado o fotos relacionadas que la de arriba no, pasan a esta.
+        let dupesFound = [];
+        function imgFingerprint(src) {
+            return new Promise(resolve => {
+                const im = new Image();
+                im.onload = () => {
+                    try {
+                        const N = 32, c = document.createElement('canvas'); c.width = N; c.height = N;
+                        const g = c.getContext('2d', { willReadFrequently: true });
+                        g.drawImage(im, 0, 0, N, N);
+                        const d = g.getImageData(0, 0, N, N).data, px = new Uint8Array(N * N * 3);
+                        for (let i = 0, j = 0; i < d.length; i += 4) { px[j++] = d[i]; px[j++] = d[i + 1]; px[j++] = d[i + 2]; }
+                        resolve({ ratio: im.naturalWidth / im.naturalHeight, px });
+                    } catch (e) { resolve(null); }
+                };
+                im.onerror = () => resolve(null);
+                im.src = src;
+            });
+        }
+        function sameImage(a, b) {
+            if (!a || !b) return false;
+            if (Math.abs(a.ratio - b.ratio) > 0.02 * Math.max(a.ratio, b.ratio)) return false;
+            let sum = 0, max = 0;
+            for (let i = 0; i < a.px.length; i++) { const d = Math.abs(a.px[i] - b.px[i]); sum += d; if (d > max) max = d; }
+            // Media de diferencia por canal < 3 (de 255) y ningún píxel muy distinto: misma foto re-comprimida.
+            return sum / a.px.length < 3 && max < 60;
+        }
+        function wishlistListName(colId) { return wishlistColName(colId) || colId; }
+        async function findWishlistDuplicates(onProgress) {
+            const lists = Object.keys(db).filter(k => Array.isArray(db[k]) && db[k].length > 1);
+            const total = lists.reduce((n, k) => n + db[k].length, 0);
+            let done = 0;
+            const out = [];
+            for (const colId of lists) {
+                const arr = db[colId], kept = [];
+                for (let i = 0; i < arr.length; i++) {
+                    const it = arr[i];
+                    done++; if (onProgress && done % 10 === 0) onProgress(done, total);
+                    if (!it || typeof it.src !== 'string') { continue; }
+                    const exact = kept.find(k => k.src === it.src);
+                    if (exact) { out.push({ colId, keepIndex: exact.index, removeIndex: i, keepSrc: exact.src, removeSrc: it.src, removeSid: it._sid }); continue; }
+                    const fp = await imgFingerprint(it.src);
+                    const match = fp && kept.find(k => sameImage(k.fp, fp));
+                    if (match) out.push({ colId, keepIndex: match.index, removeIndex: i, keepSrc: match.src, removeSrc: it.src, removeSid: it._sid });
+                    else kept.push({ index: i, src: it.src, fp });
+                }
+            }
+            return out;
+        }
+        window.openDuplicatesFinder = async function() {
+            const m = document.getElementById('dupes-modal');
+            const body = document.getElementById('dupes-body');
+            body.innerHTML = '<div class="text-zinc-400 text-sm">🔎 Buscando repetidos…</div>';
+            document.getElementById('dupes-summary').textContent = '';
+            document.getElementById('dupes-confirm-btn').classList.add('hidden');
+            m.classList.remove('hidden'); m.classList.add('flex');
+            dupesFound = await findWishlistDuplicates((d, t) => { body.innerHTML = `<div class="text-zinc-400 text-sm">🔎 Buscando repetidos… ${d}/${t}</div>`; });
+            if (!dupesFound.length) {
+                body.innerHTML = '<div class="text-zinc-300 text-sm">✅ No hay fotos repetidas dentro de ninguna colección.</div>';
+                return;
+            }
+            const byCol = {};
+            dupesFound.forEach((d, i) => { (byCol[d.colId] = byCol[d.colId] || []).push({ ...d, i }); });
+            document.getElementById('dupes-summary').textContent = `${dupesFound.length} repetida${dupesFound.length === 1 ? '' : 's'} en ${Object.keys(byCol).length} colecci${Object.keys(byCol).length === 1 ? 'ón' : 'ones'}`;
+            document.getElementById('dupes-confirm-btn').classList.remove('hidden');
+            const thumb = (src, label, cls) => `<div class="flex flex-col items-center gap-1"><img src="${src}" loading="lazy" decoding="async" class="w-24 h-32 object-cover rounded-lg border-2 ${cls}"><span class="text-[9px] uppercase font-bold">${label}</span></div>`;
+            body.innerHTML = Object.keys(byCol).map(colId => `
+                <section>
+                    <h4 class="text-sm font-black uppercase text-white mb-2">${escapeHtml(wishlistListName(colId))} <span class="text-zinc-500 font-normal">(${byCol[colId].length})</span></h4>
+                    <div class="flex flex-wrap gap-3">
+                        ${byCol[colId].map(d => `
+                        <label class="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-2 cursor-pointer has-[:checked]:border-red-500/60">
+                            <input type="checkbox" data-dupe="${d.i}" checked class="accent-red-500 w-4 h-4">
+                            ${thumb(d.keepSrc, `<span class="text-[#39FF14]">✔ Se queda (nº ${d.keepIndex + 1})</span>`, 'border-[#39FF14]/60')}
+                            ${thumb(d.removeSrc, `<span class="text-red-400">✕ Se borra (nº ${d.removeIndex + 1})</span>`, 'border-red-500/60')}
+                        </label>`).join('')}
+                    </div>
+                </section>`).join('');
+        };
+        window.closeDuplicatesFinder = function() {
+            const m = document.getElementById('dupes-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+            document.getElementById('dupes-body').innerHTML = '';
+            dupesFound = [];
+        };
+        window.confirmRemoveDuplicates = async function() {
+            const chosen = [...document.querySelectorAll('#dupes-body input[data-dupe]:checked')].map(el => dupesFound[+el.dataset.dupe]).filter(Boolean);
+            if (!chosen.length) { closeDuplicatesFinder(); return; }
+            // Copia de seguridad completa ANTES de borrar nada.
+            const btn = document.getElementById('dupes-confirm-btn');
+            btn.textContent = '⏳ Guardando copia…';
+            let ok = false;
+            try {
+                ok = await saveFileUniversal(`wishlist_copia_antes_de_quitar_repetidos_${new Date().toISOString().split('T')[0]}.json`, new Blob([JSON.stringify(buildFullBackup())], { type: 'application/json' }));
+            } catch (e) { ok = false; }
+            btn.textContent = 'Borrar marcadas';
+            if (!ok) { alert('No se pudo guardar la copia de seguridad, así que no se ha borrado nada.'); return; }
+            const fill = (keep, rem) => {
+                ['nameNumber', 'patch', 'patchName'].forEach(f => { if (!keep[f] && rem[f]) keep[f] = rem[f]; });
+                if (rem.fav && !keep.fav) keep.fav = true;
+                if (Array.isArray(rem.related) && rem.related.length) {
+                    const rel = Array.isArray(keep.related) ? keep.related.slice() : [];
+                    rem.related.forEach(r => { if (r !== keep.src && !rel.includes(r)) rel.push(r); });
+                    keep.related = rel;
+                }
+            };
+            const byCol = {};
+            chosen.forEach(d => { (byCol[d.colId] = byCol[d.colId] || []).push(d); });
+            let removed = 0;
+            Object.keys(byCol).forEach(colId => {
+                const arr = db[colId];
+                // Se comprueba que cada foto sigue en su sitio (por si algo cambió mientras el aviso estaba abierto).
+                const valid = byCol[colId].filter(d => arr[d.removeIndex] && arr[d.removeIndex].src === d.removeSrc && arr[d.keepIndex] && arr[d.keepIndex].src === d.keepSrc);
+                valid.forEach(d => fill(arr[d.keepIndex], arr[d.removeIndex]));
+                [...new Set(valid.map(d => d.removeIndex))].sort((a, b) => b - a).forEach(i => { arr.splice(i, 1); removed++; });
+            });
+            selectedItems.clear(); updateActionBar();
+            closeDuplicatesFinder();
+            await saveDB();
+            openConfirmNotice(`✅ Se han borrado ${removed} foto${removed === 1 ? '' : 's'} repetida${removed === 1 ? '' : 's'}. Se ha descargado una copia de seguridad de antes del borrado.`, () => {}, null, { confirmLabel: 'ENTENDIDO' });
+        };
 
         // --- COMPARAR PRODUCTOS (Wishlist): las fotos seleccionadas lado a lado, con zoom/arrastre sincronizado ---
         let compareKeys = [], compareZoom = [];
@@ -3173,6 +3320,8 @@
                     saveDB();
                     return;
                 }
+                // Una tarjeta de la propia Wishlist soltada en su misma (sub)colección no es una foto nueva: no se copia.
+                if (dragSrcCol) { e.preventDefault(); e.stopPropagation(); return; }
                 // Fichero del ordenador o imagen arrastrada de otra web
                 if (dtHasDroppableImage(e.dataTransfer)) {
                     e.preventDefault(); e.stopPropagation();
@@ -3220,6 +3369,8 @@
                     saveDB();
                     return;
                 }
+                // Una tarjeta de la propia Wishlist soltada en su misma colección no es una foto nueva: no se copia.
+                if (dragSrcCol) { e.preventDefault(); return; }
                 // Fichero del ordenador o imagen arrastrada de otra web
                 if (dtHasDroppableImage(e.dataTransfer)) {
                     e.preventDefault();
@@ -4287,6 +4438,7 @@
             box.addEventListener('drop', e => {
                 box.classList.remove('section-drop-active');
                 if (pSectionDrop(e, subId)) return;
+                if (libraryDragSrc) { e.preventDefault(); e.stopPropagation(); return; } // tarjeta propia: no se copia
                 if (dtHasDroppableImage(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); pAddDroppedImages(e.dataTransfer, subId); }
             });
         }
@@ -4308,6 +4460,7 @@
             area.addEventListener('drop', e => {
                 if (overTemplate(e)) return;
                 if (pCurrentView && pSectionDrop(e, pCurrentView)) return;
+                if (libraryDragSrc) { e.preventDefault(); return; } // tarjeta propia: no se copia
                 if (dtHasDroppableImage(e.dataTransfer) && pCurrentView) { e.preventDefault(); pAddDroppedImages(e.dataTransfer, pCurrentView); }
             });
         }
@@ -7895,6 +8048,40 @@
             });
         }
 
+        // Primera sincronización de un dispositivo (unión de lo local con la nube): una foto local que YA está en la
+        // nube en la misma colección (misma imagen = misma ruta en la nube) pero como otro registro se quita de
+        // aquí antes de unir. Antes se quedaban las dos y la colección acababa con fotos repetidas.
+        function zsDropLocalCopiesOfRemote(remoteRows) {
+            if (!Array.isArray(remoteRows) || !remoteRows.length) return;
+            const remote = new Map(); // "c|col|ruta" -> ids de registro en la nube
+            remoteRows.forEach(r => {
+                if (!r || r.deleted || (r.collection !== 'wl_item' && r.collection !== 'pl_item')) return;
+                const d = r.data;
+                if (d && d.src && typeof d.src.$img === 'string') {
+                    const k = r.collection + '|' + d.col + '|' + d.src.$img;
+                    if (!remote.has(k)) remote.set(k, new Set());
+                    remote.get(k).add(String(r.record_id));
+                }
+            });
+            const prune = (store, c) => {
+                let changed = false;
+                Object.keys(store || {}).forEach(col => {
+                    const arr = store[col]; if (!Array.isArray(arr)) return;
+                    const keep = arr.filter(it => {
+                        if (!it || typeof it.src !== 'string' || !it._sid) return true;
+                        const path = zsSrcToPath.get(it.src); if (!path) return true;
+                        const ids = remote.get(c + '|' + col + '|' + path);
+                        if (!ids || ids.has(zsId(it._sid))) return true; // no está en la nube, o es el mismo registro
+                        changed = true; return false;
+                    });
+                    if (changed) store[col] = keep;
+                });
+                return changed;
+            };
+            if (prune(db, 'wl_item')) { saveDBQuiet(); updateAll(); }
+            if (prune(pDb, 'pl_item')) { pSaveDBQuiet(); }
+        }
+
         async function zsBackupBeforeFirstSync() {
             const json = JSON.stringify(buildFullBackup());
             const key = "zs_wishlist_pre_sync_backup_v1";
@@ -7927,11 +8114,12 @@
                 await ZSync.init({
                     app: 'wishlist',
                     beforeFirstSync: zsBackupBeforeFirstSync,
-                    collectLocal: () => zsRun(async () => {
+                    collectLocal: (remoteRows) => zsRun(async () => {
                         zsSnapshotUser = ZSync.user.id;
                         zsSnapshot = {};
                         await zsAssignIds();
                         await zsEnsurePaths(zsAllImages());
+                        zsDropLocalCopiesOfRemote(remoteRows);
                         const { records } = zsBuildRecords();
                         const snap = {}, list = [];
                         records.forEach((r, key) => { snap[key] = r.json; list.push({ collection: r.c, id: r.id, data: r.data }); });

@@ -159,7 +159,8 @@
     if (opts.beforeFirstSync) await opts.beforeFirstSync();
     chk();
     const rows = await scanRecords(chk);
-    const local = opts.collectLocal ? await opts.collectLocal() : [];
+    // collectLocal recibe lo que ya hay en la nube (opcional: la app puede usarlo para no duplicar al unir).
+    const local = opts.collectLocal ? await opts.collectLocal(rows) : [];
     chk();
     const localMap = new Map(local.map((r) => [rk(r.collection, String(r.id)), r]));
     const revs = {};

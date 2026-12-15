@@ -7,8 +7,8 @@ const adapter=source.slice(source.indexOf('        var zsSnapshot'),source.index
 function setup(){
  const disk=new Map(); let fail=false,hook=null; const sent=[];
  const c={console:{error(){}},TextEncoder,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},setInterval(){},Map,Set,Promise,Error,JSON,Date,Math};
- Object.assign(c,{db:{a:[{_sid:'i',src:'old',timestamp:1}]},pDb:{},pTeamCrests:{},structure:[{groupId:'g',collections:[{id:'a',name:'A'}]}],pStructure:[],pOrders:{sheets:[{id:'s',name:'S',rows:[{id:'r',name:'old'}]}],activeSheetId:'s'},pedidosArchivo:[],pedidosClientes:['C'],pedidosProveedores:['P'],pedidoVersionOptions:['FAN'],savedAddresses:[{id:'ad',label:'Casa'}],pedidosPreciosClientes:{C:{fan:10}},localStorage:{getItem(){return null},setItem(){},removeItem(){}},localforage:{async setItem(k,v){if(hook){const h=hook;hook=null;h()} if(fail){fail=false;throw Error('disk')}disk.set(k,JSON.parse(JSON.stringify(v)))},async getItem(k){return disk.get(k)}},ZSync:{user:{id:'u'},put(c,id,d){sent.push([c,id,d])},del(c,id){sent.push([c,id,null])}}});c.window=c;
- for(const n of ['init','pInit','renderOrderSheetsBar','renderOrderTable','renderClientesChips','renderProveedoresChips','renderPedidosTab','renderMorosos','saveDBQuiet','pSaveDBQuiet','savePedidosArchivo'])c[n]=()=>{};
+ Object.assign(c,{db:{a:[{_sid:'i',src:'old',timestamp:1}]},pDb:{},pTeamCrests:{},structure:[{groupId:'g',collections:[{id:'a',name:'A'}]}],pStructure:[],pOrders:{sheets:[{id:'s',name:'S',rows:[{id:'r',name:'old'}]}],activeSheetId:'s'},pedidosArchivo:[],pedidosClientes:['C'],pedidosProveedores:['P'],pedidoVersionOptions:['FAN'],pedidoVersionEn:{},savedAddresses:[{id:'ad',label:'Casa'}],pedidosPreciosClientes:{C:{fan:10}},localStorage:{getItem(){return null},setItem(){},removeItem(){}},localforage:{async setItem(k,v){if(hook){const h=hook;hook=null;h()} if(fail){fail=false;throw Error('disk')}disk.set(k,JSON.parse(JSON.stringify(v)))},async getItem(k){return disk.get(k)}},ZSync:{user:{id:'u'},put(c,id,d){sent.push([c,id,d])},del(c,id){sent.push([c,id,null])}}});c.window=c;
+ for(const n of ['init','pInit','renderOrderSheetsBar','renderOrderTable','renderClientesChips','renderProveedoresChips','renderPedidosTab','renderMorosos','saveDBQuiet','pSaveDBQuiet','savePedidosArchivo','updateAll'])c[n]=()=>{};
  vm.createContext(c);vm.runInContext(adapter,c);c.zsReady=true;c.zsSnapshotUser='u';c.zsSnapshot=Object.fromEntries([...c.zsBuildRecords().records].map(([k,r])=>[k,r.json]));
  c.zsDownload=async()=>{};c.zsEnsurePaths=async()=>{};
  return {c,disk,sent,fail(){fail=true},hook(fn){hook=fn}};
@@ -33,3 +33,11 @@ test("copia previa aborta ante escritura, verificacion o descarga fallida",async
  c.saveFileUniversal=async()=>false;await assert.rejects(c.zsBackupBeforeFirstSync(),/descargar/);
  c.saveFileUniversal=async()=>{throw Error("download")};await assert.rejects(c.zsBackupBeforeFirstSync(),/download/);
 });
+test('primera sincronización no duplica fotos que ya están en la nube',()=>{const {c}=setup();
+ c.db.a=[{_sid:'i',src:'old',timestamp:1},{_sid:'loc',src:'same',timestamp:2},{_sid:'own',src:'mine',timestamp:3},{_sid:'other',src:'same2',timestamp:4}];
+ c.zsSrcToPath.set('same','img/h1.webp');c.zsSrcToPath.set('mine','img/h2.webp');c.zsSrcToPath.set('same2','img/h3.webp');
+ c.zsDropLocalCopiesOfRemote([
+  {collection:'wl_item',record_id:'rem',data:{_sid:'rem',src:{$img:'img/h1.webp'},col:'a'}},
+  {collection:'wl_item',record_id:'own',data:{_sid:'own',src:{$img:'img/h2.webp'},col:'a'}},
+  {collection:'wl_item',record_id:'x',data:{_sid:'x',src:{$img:'img/h3.webp'},col:'b'}}]);
+ assert.deepEqual(c.db.a.map(x=>x._sid),['i','own','other']);});
