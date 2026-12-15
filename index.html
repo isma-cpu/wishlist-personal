@@ -1105,7 +1105,7 @@
                 wishlist: { db, structure },
                 biblioteca: { pDb, pStructure, pTeamCrests },
                 pedidos: { pOrders, pedidosArchivo, pedidosClientes, pedidosProveedores, pedidosPreciosClientes, savedAddresses },
-                ajustes: { versionOptions: pedidoVersionOptions }
+                ajustes: { versionOptions: pedidoVersionOptions, versionEn: pedidoVersionEn }
             };
         }
 
@@ -1117,7 +1117,7 @@
         //     tiene, se recupera solo;
         //  3) la copia JSON completa los incluye (buildFullBackup) y existe un archivo de "solo ajustes" (wishlist-settings-v1).
         function getSettings() {
-            return { structure, pStructure, clientes: pedidosClientes, proveedores: pedidosProveedores, addresses: savedAddresses, precios: pedidosPreciosClientes, versionOptions: pedidoVersionOptions };
+            return { structure, pStructure, clientes: pedidosClientes, proveedores: pedidosProveedores, addresses: savedAddresses, precios: pedidosPreciosClientes, versionOptions: pedidoVersionOptions, versionEn: pedidoVersionEn };
         }
         let mirrorEnabled = false, _mirrorTimer = null;
         function mirrorSettings() {
@@ -1166,6 +1166,10 @@
             const nCl = added; mergeNames(pedidosClientes, d.clientes); const clAdded = added > nCl;
             const nPr = added; mergeNames(pedidosProveedores, d.proveedores); const prAdded = added > nPr;
             const nVo = added; mergeNames(pedidoVersionOptions, d.versionOptions); const voAdded = added > nVo;
+            let veAdded = false;
+            if (d.versionEn && typeof d.versionEn === 'object' && !Array.isArray(d.versionEn)) {
+                Object.keys(d.versionEn).forEach(k => { if (pedidoVersionEn[k] == null && typeof d.versionEn[k] === 'string' && d.versionEn[k].trim()) { pedidoVersionEn[k] = d.versionEn[k]; added++; veAdded = true; } });
+            }
             let adAdded = false;
             (Array.isArray(d.addresses) ? d.addresses : []).forEach(a => {
                 if (a && a.label && !savedAddresses.some(s => norm(s.label) === norm(a.label))) {
@@ -1187,6 +1191,7 @@
             if (clAdded) saveClientes();
             if (prAdded) saveProveedores();
             if (voAdded) saveVersionOptions();
+            if (veAdded) saveVersionEn();
             if (adAdded) saveSavedAddresses();
             if (pcAdded) savePreciosClientes();
             if (stAdded) saveStructure();
@@ -1226,7 +1231,8 @@
                 mergeSettingsInto({
                     clientes: parsed.pedidos.pedidosClientes, proveedores: parsed.pedidos.pedidosProveedores,
                     precios: parsed.pedidos.pedidosPreciosClientes, addresses: parsed.pedidos.savedAddresses,
-                    versionOptions: parsed.ajustes && parsed.ajustes.versionOptions
+                    versionOptions: parsed.ajustes && parsed.ajustes.versionOptions,
+                    versionEn: parsed.ajustes && parsed.ajustes.versionEn
                 });
                 await savePOrders();
                 await savePedidosArchivo();
@@ -1740,6 +1746,9 @@
             } else if (action === 'rename-version-opcion') {
                 titleEl.innerHTML = "✏️ RENOMBRAR OPCIÓN"; inputEl.placeholder = "Ej: FAN, PLAYER, RETRO...";
                 inputEl.value = targetId || "";
+            } else if (action === 'edit-version-en') {
+                titleEl.innerHTML = "🇬🇧 VERSIÓN EN INGLÉS DE: " + escapeHtml(targetId || ''); inputEl.placeholder = "Vacío = traducción automática";
+                inputEl.value = versionEnglishOf(targetId || '');
             } else if (action === 'save-address') {
                 titleEl.innerHTML = "💾 GUARDAR DIRECCIÓN COMO..."; inputEl.placeholder = "Ej: PERSONAL, TITO, KIKE...";
             } else if (action === 'pedido-store-link') {
@@ -1849,9 +1858,16 @@
                     if (idx !== -1) {
                         if (pedidoVersionOptions.includes(val)) pedidoVersionOptions.splice(idx, 1);
                         else pedidoVersionOptions[idx] = val;
+                        // La traducción escrita a mano sigue a la opción renombrada.
+                        if (pedidoVersionEn[targetId] != null) { if (pedidoVersionEn[val] == null) pedidoVersionEn[val] = pedidoVersionEn[targetId]; delete pedidoVersionEn[targetId]; saveVersionEn(); }
                         saveVersionOptions(); renderVersionMenuContent();
                     }
                 }
+            } else if (action === 'edit-version-en') {
+                // Vacío o igual a la automática = sin traducción propia (vuelve a la automática).
+                const v = (val || '').trim();
+                if (!v || v === versionToEnglish(targetId)) delete pedidoVersionEn[targetId]; else pedidoVersionEn[targetId] = v;
+                saveVersionEn(); renderVersionMenuContent();
             } else if (action === 'add-collection') {
                 if(val) {
                     const group = structure.find(g => g.groupId === targetId);
@@ -4866,7 +4882,7 @@
             const es = sheet && sheet.style === 'es';
             const cols = [
                 { key: 'version', zh: '版本', es: 'Versión', type: 'text', w: 70 },
-                { key: 'img', zh: '产品图片', es: 'Producto', type: 'img', w: 135 },
+                { key: 'img', zh: '产品图片', es: 'Producto', type: 'img', w: 90 },
                 { key: 'qty', zh: '数量', es: 'Cantidad', type: 'number', w: 65 },
                 { key: 'size', zh: '尺码', es: 'Talla', type: 'text', w: 65 }
             ];
@@ -4876,7 +4892,7 @@
             } else {
                 cols.push({ key: 'nameNumber', zh: '印刷名字/号码', es: 'Nombre y Número', type: 'name-number', w: 150 });
             }
-            cols.push({ key: 'patch', zh: '补丁', es: 'Parche', type: 'patch', w: 125 });
+            cols.push({ key: 'patch', zh: '补丁', es: 'Parche', type: 'patch', w: 90 });
             cols.push({ key: 'unitPrice', zh: '单价', es: es ? 'Precio x Unidad' : 'P. unitario', type: 'number', w: 85 });
             cols.push({ key: 'price', zh: '价格', es: 'Precio', type: 'number', w: 80 });
             cols.push({ key: 'priceTotal', zh: '总价', es: 'Precio Total', type: 'total', w: 90 });
@@ -4893,7 +4909,7 @@
         // Columnas fijas + columnas personalizadas de la hoja, en un solo orden (aplica sheet.colOrder si el usuario ha arrastrado alguna),
         // y sin las que el usuario haya quitado de esta hoja (sheet.hiddenColumns).
         function getOrderedColumns(sheet) {
-            const all = getOrderColumns(sheet).concat((sheet.customColumns || []).map(c => ({ key: c.id, es: c.label, type: c.kind === 'patch' ? 'patch' : 'custom', kind: c.kind, w: c.w || (c.kind === 'patch' ? 125 : 100), isCustom: true })));
+            const all = getOrderColumns(sheet).concat((sheet.customColumns || []).map(c => ({ key: c.id, es: c.label, type: c.kind === 'patch' ? 'patch' : 'custom', kind: c.kind, w: c.w || 100, isCustom: true })));
             let ordered;
             if (Array.isArray(sheet.colOrder) && sheet.colOrder.length) {
                 const map = new Map(all.map(c => [c.key, c]));
@@ -4909,7 +4925,7 @@
         }
 
         // --- Varias "hojas" de pedido (como pestañas de Excel) ---
-        const ORDER_ROW_DEFAULT_HEIGHT = 140;
+        const ORDER_ROW_DEFAULT_HEIGHT = 190; // filas más largas por defecto para que las fotos se vean grandes (se puede seguir cambiando a mano)
         let pOrders = { sheets: [], activeSheetId: null };
         // Mientras se está editando un pedido YA ARCHIVADO (editingArchivedId), activeSheet() "posee" temporalmente
         // la plantilla de pedido: en vez de la hoja real de Crear Pedido, devuelve el propio pedido archivado (que
@@ -5037,15 +5053,15 @@
                     s.style = /nuevo\s*pedido/i.test(s.name || '') ? 'es' : 'zh';
                 }
             });
-            // Columnas de foto más anchas por defecto (las fotos suelen ser cuadradas y se veían pequeñas): una
-            // sola vez, si el ancho guardado de Producto/Parche es menor que el nuevo por defecto, se sube a él.
-            // Después se puede seguir cambiando a mano como siempre.
-            if (!pOrders.imgColsWidened) {
+            // Deshace el ensanchado automático de las columnas Producto/Parche de la versión anterior (se pedía
+            // que fueran más LARGAS, no más anchas): si el ancho guardado es justo el que puso ese ensanchado,
+            // se vuelve al ancho por defecto. Una sola vez; después se pueden seguir cambiando a mano.
+            if (pOrders.imgColsWidened && !pOrders.imgColsWidenUndone) {
                 const cw = pOrders.colWidths || {};
-                if (cw.img && cw.img < 135) cw.img = 135;
-                if (cw.patch && cw.patch < 125) cw.patch = 125;
+                if (cw.img === 135) delete cw.img;
+                if (cw.patch === 125) delete cw.patch;
                 pOrders.colWidths = cw;
-                pOrders.imgColsWidened = true;
+                pOrders.imgColsWidenUndone = true;
             }
             const as = activeSheet();
             if (!as.rows.length) as.rows.push(newOrderRow());
@@ -5586,6 +5602,12 @@
             CON: 'WITH', SIN: 'WITHOUT', Y: 'AND', NEGRA: 'BLACK', BLANCA: 'WHITE', ROJA: 'RED', AZUL: 'BLUE',
             VERDE: 'GREEN', AMARILLA: 'YELLOW', DORADA: 'GOLD', ROSA: 'PINK', GRIS: 'GREY'
         };
+        // Traducciones al inglés escritas a mano por el usuario (opción -> inglés). Si una opción no tiene, se usa
+        // la automática del diccionario. Se guarda aparte, en la copia de seguridad y se sincroniza con las opciones.
+        let pedidoVersionEn = {};
+        try { const ve = JSON.parse(localStorage.getItem('pedido_version_en_v1') || '{}'); if (ve && typeof ve === 'object' && !Array.isArray(ve)) pedidoVersionEn = ve; } catch (e) {}
+        function saveVersionEn() { try { localStorage.setItem('pedido_version_en_v1', JSON.stringify(pedidoVersionEn)); } catch (e) {} mirrorSettings(); }
+        function versionEnglishOf(opt) { return (pedidoVersionEn[opt] && String(pedidoVersionEn[opt]).trim()) || versionToEnglish(opt); }
         function versionToEnglish(opt) {
             if (!opt) return '';
             let t = ' ' + String(opt).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim() + ' ';
@@ -5666,7 +5688,7 @@
             if (!menu || !versionPickerTarget) return;
             const current = versionPickerTarget.getValue() || '';
             menu.innerHTML = pedidoVersionOptions.map((opt, i) => {
-                const en = versionToEnglish(opt);
+                const en = versionEnglishOf(opt);
                 return `
                 <div class="flex items-center gap-0.5 px-1.5 py-1 hover:bg-gray-100 ${opt === current || en === current ? 'bg-sky-50' : ''}">
                     <span onclick="selectVersionOption('${escAttr(opt)}')" title="Poner en español" class="flex-1 text-xs text-gray-700 cursor-pointer truncate px-1">${opt === current ? '✓ ' : ''}${escapeHtml(opt)}</span>
@@ -5690,6 +5712,7 @@
             const opt = pedidoVersionOptions[i];
             menu.innerHTML = `
                 <button onclick="event.stopPropagation(); openInput('rename-version-opcion', '${escAttr(opt)}', null, event); closeVersionOptionMenu();" class="px-3 py-1.5 text-left text-xs hover:bg-gray-100 text-gray-700 cursor-pointer">✏️ Renombrar</button>
+                <button onclick="event.stopPropagation(); openInput('edit-version-en', '${escAttr(opt)}', null, event); closeVersionOptionMenu();" class="px-3 py-1.5 text-left text-xs hover:bg-gray-100 text-gray-700 cursor-pointer">🇬🇧 Editar inglés</button>
                 <button onclick="event.stopPropagation(); moveVersionOption(${i}, -1); closeVersionOptionMenu();" class="px-3 py-1.5 text-left text-xs hover:bg-gray-100 text-gray-700 cursor-pointer ${i === 0 ? 'opacity-30 pointer-events-none' : ''}">▲ Mover arriba</button>
                 <button onclick="event.stopPropagation(); moveVersionOption(${i}, 1); closeVersionOptionMenu();" class="px-3 py-1.5 text-left text-xs hover:bg-gray-100 text-gray-700 cursor-pointer ${i === pedidoVersionOptions.length - 1 ? 'opacity-30 pointer-events-none' : ''}">▼ Mover abajo</button>
                 <button onclick="event.stopPropagation(); deleteVersionOption('${escAttr(opt)}'); closeVersionOptionMenu();" class="px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 cursor-pointer">✕ Eliminar</button>`;
@@ -5720,6 +5743,7 @@
         window.deleteVersionOption = function(opt) {
             openConfirmDelete('¿Eliminar la opción de versión "' + opt + '"? Las filas que ya la tengan puesta mantendrán su valor guardado, solo deja de ofrecerse en la lista.', () => {
                 pedidoVersionOptions = pedidoVersionOptions.filter(o => o !== opt);
+                if (pedidoVersionEn[opt] != null) { delete pedidoVersionEn[opt]; saveVersionEn(); }
                 saveVersionOptions(); renderVersionMenuContent();
             });
         };
@@ -7669,7 +7693,7 @@
             const { sheets: ignored, activeSheetId, ...meta } = pOrders;
             add('meta', 'orders', meta);
             const names = (list, c) => list.forEach((name, order) => add(c, name, { name, order }));
-            names(pedidosClientes, 'cliente'); names(pedidosProveedores, 'proveedor'); names(pedidoVersionOptions, 'version');
+            names(pedidosClientes, 'cliente'); names(pedidosProveedores, 'proveedor'); pedidoVersionOptions.forEach((name, order) => add('version', name, pedidoVersionEn[name] ? { name, order, en: pedidoVersionEn[name] } : { name, order }));
             savedAddresses.forEach((x, order) => add('address', x.id, { ...x, order }));
             Object.entries(pedidosPreciosClientes).forEach(([name, prices]) => Object.entries(prices).forEach(([field, value]) => add('price', JSON.stringify([name, field]), { name, field, value })));
             return { records, skipped };
@@ -7782,14 +7806,15 @@
             return out;
         }
 
-        function zsState() { return { db, pDb, pTeamCrests, pOrders, pedidosArchivo, structure, pStructure, pedidosClientes, pedidosProveedores, pedidoVersionOptions, savedAddresses, pedidosPreciosClientes }; }
+        function zsState() { return { db, pDb, pTeamCrests, pOrders, pedidosArchivo, structure, pStructure, pedidosClientes, pedidosProveedores, pedidoVersionOptions, pedidoVersionEn, savedAddresses, pedidosPreciosClientes }; }
         function zsSetState(x) {
             ({ db, pDb, pTeamCrests, pOrders, pedidosArchivo, structure, pStructure, pedidosClientes, pedidosProveedores, pedidoVersionOptions, savedAddresses, pedidosPreciosClientes } = x);
+            if (x.pedidoVersionEn) pedidoVersionEn = x.pedidoVersionEn;
         }
         async function zsPersist(x, check = () => {}) {
             for (const [key, value] of [['ninjagoal_db_v3', x.db], ['pedido_db_v1', x.pDb], ['pedido_crests_v1', x.pTeamCrests], ['pedido_orders_v2', x.pOrders], ['pedidos_archivo_v1', x.pedidosArchivo]]) { check(); await localforage.setItem(key, value); check(); }
-            for (const [key, value] of [['wishlist_structure_v2', x.structure], ['pedido_structure_v2', x.pStructure], ['pedidos_clientes_v1', x.pedidosClientes], ['pedidos_proveedores_v1', x.pedidosProveedores], ['pedido_version_opciones_v1', x.pedidoVersionOptions], ['pedidos_direcciones_v1', x.savedAddresses], ['pedidos_precios_clientes_v1', x.pedidosPreciosClientes]]) { check(); localStorage.setItem(key, JSON.stringify(value)); }
-            await localforage.setItem('settings_mirror_v1', { structure: x.structure, pStructure: x.pStructure, clientes: x.pedidosClientes, proveedores: x.pedidosProveedores, addresses: x.savedAddresses, precios: x.pedidosPreciosClientes, versionOptions: x.pedidoVersionOptions });
+            for (const [key, value] of [['wishlist_structure_v2', x.structure], ['pedido_structure_v2', x.pStructure], ['pedidos_clientes_v1', x.pedidosClientes], ['pedidos_proveedores_v1', x.pedidosProveedores], ['pedido_version_opciones_v1', x.pedidoVersionOptions], ['pedido_version_en_v1', x.pedidoVersionEn || {}], ['pedidos_direcciones_v1', x.savedAddresses], ['pedidos_precios_clientes_v1', x.pedidosPreciosClientes]]) { check(); localStorage.setItem(key, JSON.stringify(value)); }
+            await localforage.setItem('settings_mirror_v1', { structure: x.structure, pStructure: x.pStructure, clientes: x.pedidosClientes, proveedores: x.pedidosProveedores, addresses: x.savedAddresses, precios: x.pedidosPreciosClientes, versionOptions: x.pedidoVersionOptions, versionEn: x.pedidoVersionEn || {} });
         }
         function zsPrepare(snapshot, remoteDeleted) {
             const previous = zsSnapshot;
@@ -7811,6 +7836,7 @@
             next.pedidosClientes = rows('cliente').map(x => x.name);
             next.pedidosProveedores = rows('proveedor').map(x => x.name);
             next.pedidoVersionOptions = rows('version').map(x => x.name);
+            next.pedidoVersionEn = Object.fromEntries(rows('version').filter(x => x.en).map(x => [x.name, x.en]));
             next.savedAddresses = rows('address').map(clean);
             next.pedidosPreciosClientes = {};
             rows('price').forEach(x => { (next.pedidosPreciosClientes[x.name] ||= {})[x.field] = x.value; });
