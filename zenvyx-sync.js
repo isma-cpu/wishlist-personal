@@ -1,4 +1,4 @@
-/* zenvyx-sync v1.2 — sincronización privada entre dispositivos (Supabase). Copiar tal cual en cada web. */
+/* zenvyx-sync v1.3 — sincronización privada entre dispositivos (Supabase). Copiar tal cual en cada web. */
 (function () {
   const SB_URL = 'https://snziqtlsxrbuujjspicy.supabase.co';
   const SB_KEY = 'sb_publishable_GkCahDyMe8b1MPA2keA6Lw_t6CSwBCM';
@@ -6,7 +6,7 @@
   const BUCKET = 'media';
   const PULL_EVERY_MS = 30000;
 
-  let sb, opts, app, user = null, status = 'init', flushTimer = null;
+  let sb, opts, app, user = null, status = 'init', flushTimer = null, lastError = '';
   let syncLock = Promise.resolve();
   // Incrementa en cada cambio de sesión: una sincronización en curso de otra sesión se aborta.
   let authGen = 0;
@@ -84,6 +84,13 @@
     if (error) throw error;
     return data;
   }
+  // Igual, pero null si el registro ya no existe en la nube.
+  async function fetchRecordOrNull(collection, id) {
+    const { data, error } = await sb.from('app_records').select('*')
+      .eq('user_id', user.id).eq('app', app).eq('collection', collection).eq('record_id', id).maybeSingle();
+    if (error) throw error;
+    return data;
+  }
 
   function addConflict(op, srv) {
     const map = conflictMap();
@@ -113,28 +120,44 @@
       if (error) throw error;
       if (data.length) return data[0].rev;
     }
-    const srv = await fetchRecord(op.collection, op.id);
+    const srv = await fetchRecordOrNull(op.collection, op.id);
+    // Ya no existe en la nube (se borró del todo): se vuelve a crear.
+    if (!srv) {
+      if (base == null) throw new Error('No se pudo crear ' + op.collection + '/' + op.id);
+      delete revs[key]; return pushOne(op, revs);
+    }
     if (sameRecord(op, srv)) return srv.rev;
     addConflict(op, srv);
     return null;
   }
 
+  // Sube la cola. Si un elemento falla, se sigue con los demás (uno roto no bloquea todo) y se devuelve el primer error.
   async function flush(chk) {
     const q = load(k('queue'), {});
     const conflicts = conflictMap();
+    let firstErr = null;
     for (const key of Object.keys(q)) {
       if (conflicts[key]) continue;
       chk();
       const op = q[key];
       const revs = load(k('revs'), {});
-      const rev = await pushOne(op, revs);
+      let rev;
+      try { rev = await pushOne(op, revs); }
+      catch (e) {
+        if (!navigator.onLine) throw e;
+        console.error('[zsync] no se pudo subir', op.collection, op.id, e);
+        if (!firstErr) firstErr = e;
+        continue;
+      }
       chk();
-      if (rev == null) continue;
+      if (rev == null) { renderBadge(); continue; }
       revs[key] = rev;
       save(k('revs'), revs);
       const cur = load(k('queue'), {});
       if (cur[key] && cur[key].ts === op.ts) { delete cur[key]; save(k('queue'), cur); }
+      renderBadge();
     }
+    return firstErr;
   }
 
   async function pull(chk) {
@@ -213,11 +236,14 @@
       setStatus('syncing');
       try {
         await firstSync(chk);
-        await flush(chk);
+        const pushErr = await flush(chk);
         await pull(chk);
+        if (pushErr) throw pushErr;
+        lastError = '';
         setStatus(conflictCount() ? 'conflict' : pendingCount() ? 'pending' : 'synced');
       } catch (e) {
         if (e && e.message === 'ACCOUNT_CHANGED') return;
+        lastError = (e && (e.message || e.details || e.code)) || String(e);
         console.error('[zsync] sync', e);
         setStatus(navigator.onLine ? 'error' : 'offline');
         throw e;
@@ -234,8 +260,14 @@
       if (!ownerOk()) throw new Error('Este dispositivo está vinculado a otra cuenta');
       const gen = authGen;
       const checkSession = () => { if (gen !== authGen || !user || !ownerOk()) throw new Error('ACCOUNT_CHANGED'); };
-      const srv = await fetchRecord(collection, String(id));
+      const srv = await fetchRecordOrNull(collection, String(id));
       checkSession();
+      if (!srv) {
+        // Ya no está en la nube: se queda la de este dispositivo (se volverá a subir).
+        const revs = load(k('revs'), {}); delete revs[key]; save(k('revs'), revs);
+        const map = conflictMap(); delete map[key]; save(k('conflicts'), map);
+        return;
+      }
       if (keep === 'server') {
         await emit([{ collection, id: String(id), data: srv.data, deleted: srv.deleted }]);
         checkSession();
@@ -248,8 +280,41 @@
     }).then(() => syncNow());
   }
 
-  async function resolveAll(keep) {
-    for (const c of Object.values(conflictMap())) await resolveConflict(c.collection, c.id, keep);
+  // Resuelve TODOS los conflictos de una vez: una sola lectura de la nube y una sola sincronización al final
+  // (antes se descargaba la nube entera una vez por cada elemento, y con muchos no terminaba nunca).
+  function resolveAll(keep) {
+    if (keep !== 'local' && keep !== 'server') return Promise.reject(new Error('keep debe ser "local" o "server"'));
+    return serialize(async () => {
+      const list = Object.values(conflictMap());
+      if (!list.length || !user) return;
+      if (!ownerOk()) throw new Error('Este dispositivo está vinculado a otra cuenta');
+      const gen = authGen, who = user.id;
+      const chk = () => { if (gen !== authGen || !user || user.id !== who || !ownerOk()) throw new Error('ACCOUNT_CHANGED'); };
+      setStatus('syncing');
+      const remote = new Map((await scanRecords(chk)).map((r) => [rk(r.collection, r.record_id), r]));
+      chk();
+      const keys = list.map((c) => rk(c.collection, String(c.id)));
+      const changes = [];
+      if (keep === 'server') {
+        keys.forEach((key, i) => {
+          const srv = remote.get(key);
+          if (srv) changes.push({ collection: list[i].collection, id: String(list[i].id), data: srv.data, deleted: srv.deleted });
+        });
+        await emit(changes);
+        chk();
+      }
+      const revs = load(k('revs'), {});
+      const q = load(k('queue'), {});
+      const map = conflictMap();
+      keys.forEach((key) => {
+        const srv = remote.get(key);
+        if (srv) revs[key] = srv.rev; else delete revs[key];
+        if (keep === 'server' && srv) delete q[key];
+        delete map[key];
+      });
+      save(k('revs'), revs); save(k('queue'), q); save(k('conflicts'), map);
+      renderBadge();
+    }).then(() => syncNow());
   }
 
   /* ---------- interfaz: insignia + modal de acceso ---------- */
@@ -354,6 +419,7 @@
       <div style="font-weight:700;font-size:16px;margin-bottom:4px">${esc(LABELS[status] || status)}</div>
       <div style="opacity:.7;font-size:12px;margin-bottom:12px">${esc(user.email || '')}${n ? ` · ${n} cambios esperando subir` : ''}</div>
       ${accountMsg}
+      ${status === 'error' && lastError ? `<div style="color:#fca5a5;font-size:12px;margin-bottom:8px">Motivo: ${esc(lastError)}</div>` : ''}
       ${conflicts.length ? `<div style="font-size:12px">El mismo elemento se cambió aquí y en otro dispositivo. Elige cuál conservar (la otra versión no se borra hasta que elijas):</div>${list}
         <button data-f="allLocal" style="${btnCss(false)}">Todas: las de este dispositivo</button>
         <button data-f="allServer" style="${btnCss(false)}">Todas: las de la nube</button>` : ''}
