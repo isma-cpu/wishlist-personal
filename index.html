@@ -93,6 +93,11 @@
            la plantilla: las de imagen/parche/precio (no focuseables, vía .cell-selected-img añadida por JS) y
            las de texto/número (focuseables de forma nativa, aquí mismo vía :focus, sin necesitar JS aparte). */
         .cell-selected-img, .cell-text:focus { box-shadow: inset 0 0 0 3px #0ea5e9 !important; outline: none; }
+        /* Celda que falta rellenar (aviso al guardar/descargar un pedido incompleto) */
+        @keyframes cellMissingPulse { 0%,100% { box-shadow: inset 0 0 0 3px #ef4444; background-color: rgba(239,68,68,.15); } 50% { box-shadow: inset 0 0 0 3px #fca5a5; background-color: rgba(239,68,68,.05); } }
+        /* Velocidad: las tarjetas de fotos que quedan fuera de la pantalla no se pintan hasta acercarse a ellas. */
+        .image-card-draggable, .lib-card { content-visibility: auto; contain-intrinsic-size: auto 180px; }
+        .cell-missing-flash { animation: cellMissingPulse 0.8s ease-in-out 5; }
     </style>
 </head>
 <body class="font-sans min-h-screen selection:bg-[#39FF14] selection:text-black">
@@ -195,6 +200,9 @@
     <div id="multi-action-bar" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-zinc-900 border border-[#39FF14] px-6 py-3 rounded-full shadow-[0_0_20px_rgba(57,255,20,0.4)] z-[90] hidden items-center gap-4 transition-all">
         <span class="text-[#39FF14] text-sm font-bold"><span id="multi-count">0</span> seleccionados</span>
         <div class="h-4 w-px bg-zinc-700"></div>
+        <button id="multi-compare-btn" onclick="openCompareModal()" class="text-sky-400 hover:text-sky-300 text-sm font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer" title="Ver las fotos seleccionadas una al lado de otra (selecciona 2 o más)">
+            ⚖️ Comparar
+        </button>
         <button onclick="reorderSelectedToFront()" class="text-amber-400 hover:text-amber-300 text-sm font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer" title="Poner las seleccionadas al principio de esta colección">
             ⬆️ Reordenar
         </button>
@@ -204,6 +212,23 @@
         <button onclick="openBatchDeleteModal()" class="text-red-400 hover:text-white hover:bg-red-500 border border-red-500/60 rounded-full px-3 py-1 text-sm font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors">
             ✕ Eliminar
         </button>
+    </div>
+
+    <!-- Comparar productos de la Wishlist: las fotos seleccionadas una al lado de otra, con zoom sincronizado -->
+    <div id="compare-modal" class="fixed inset-0 bg-black/95 hidden z-[240] flex-col backdrop-blur-md">
+        <div class="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-zinc-800">
+            <h3 class="text-lg font-black tracking-wider text-sky-400 uppercase">⚖️ Comparar productos</h3>
+            <span id="compare-count" class="text-xs text-zinc-500"></span>
+            <div class="ml-auto flex items-center gap-2">
+                <label class="flex items-center gap-1.5 text-[11px] text-zinc-400 uppercase cursor-pointer select-none" title="Al hacer zoom o mover una foto, las demás hacen lo mismo">
+                    <input id="compare-sync" type="checkbox" checked class="accent-sky-400"> Zoom sincronizado
+                </label>
+                <button onclick="compareResetZoom()" class="px-3 py-1.5 text-[11px] font-bold uppercase text-zinc-300 border border-zinc-700 rounded-full hover:border-sky-400 hover:text-sky-400 cursor-pointer">↺ Restablecer</button>
+                <button onclick="closeCompareModal()" class="px-3 py-1.5 text-[11px] font-bold uppercase text-black bg-sky-400 rounded-full hover:bg-sky-300 cursor-pointer">Cerrar ✕</button>
+            </div>
+        </div>
+        <p class="px-4 pt-2 text-[10px] text-zinc-500">Rueda del ratón para hacer zoom · arrastra para mover · doble clic para acercar/restablecer · ✕ para quitar una foto de la comparación</p>
+        <div id="compare-grid" class="flex-1 min-h-0 grid gap-3 p-4 overflow-y-auto" style="grid-auto-rows: minmax(16rem, 1fr);"></div>
     </div>
 
     <div id="view-wishlist" class="w-full flex flex-col md:flex-row pt-16">
@@ -330,7 +355,8 @@
     <div id="sheet-options-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[300] flex flex-col min-w-[10rem] py-1 overflow-hidden"></div>
 
     <!-- Desplegable de opciones de Versión (FAN/PLAYER/RETRO/...), fixed por el mismo motivo que sheet-options-menu -->
-    <div id="version-picker-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[300] flex flex-col min-w-[11rem] py-1 overflow-hidden"></div>
+    <div id="size-picker-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[300] flex flex-col w-44 max-h-[70vh] overflow-y-auto py-1"></div>
+    <div id="version-picker-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[300] flex flex-col min-w-[15rem] py-1 overflow-hidden"></div>
 
     <!-- Menú "⋯" (renombrar/mover/eliminar) de UNA opción del desplegable de Versión, fixed y por encima del propio desplegable -->
     <div id="version-option-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[310] flex flex-col min-w-[10rem] py-1 overflow-hidden"></div>
@@ -532,7 +558,7 @@
             <div class="space-y-3">
                 <div>
                     <label class="text-[10px] text-zinc-500 uppercase block mb-1">Cliente</label>
-                    <select id="save-order-cliente" class="w-full bg-black border border-zinc-700 text-white px-3 py-2 text-sm rounded-full focus:outline-none focus:border-emerald-400"></select>
+                    <select id="save-order-cliente" onchange="updateSaveOrderSummary()" class="w-full bg-black border border-zinc-700 text-white px-3 py-2 text-sm rounded-full focus:outline-none focus:border-emerald-400"></select>
                 </div>
                 <div>
                     <label class="text-[10px] text-zinc-500 uppercase block mb-1">Proveedor</label>
@@ -546,7 +572,7 @@
                     <label class="text-[10px] text-zinc-500 uppercase block mb-1">¿Cuánto te ha pagado ya de este pedido?</label>
                     <div class="flex items-center gap-2">
                         <input id="save-order-paid" type="number" placeholder="0" oninput="updateSaveOrderSummary()" class="flex-1 min-w-0 bg-black border border-zinc-700 text-white px-3 py-2 text-sm rounded-full focus:outline-none focus:border-emerald-400">
-                        <button type="button" onclick="markSaveOrderFullyPaid()" class="shrink-0 px-3 py-2 text-[11px] font-bold uppercase text-emerald-400 border border-emerald-500/50 rounded-full hover:bg-emerald-500 hover:text-black transition-colors cursor-pointer whitespace-nowrap">✅ Pagado todo</button>
+                        <button id="save-order-fullpaid-btn" type="button" onclick="markSaveOrderFullyPaid()" class="shrink-0 px-3 py-2 text-[11px] font-bold uppercase text-emerald-400 border border-emerald-500/50 rounded-full hover:bg-emerald-500 hover:text-black transition-colors cursor-pointer whitespace-nowrap">✅ Pagado todo</button>
                     </div>
                 </div>
                 <div class="flex items-center justify-between px-1 text-xs">
@@ -961,7 +987,9 @@
         // con una colección grande, tirar y rehacer cientos de tarjetas en cada soltura es lo que se notaba lento.
         function refreshGridAfterDrop(colId, range) {
             const grid = document.getElementById(`grid-${colId}`);
-            if (grid) {
+            if (grid && wlDirtyGrids.has(colId)) {
+                // Esa cuadrícula aún no está dibujada (colección cerrada): se dibujará entera al abrirla.
+            } else if (grid) {
                 const items = db[colId] || [];
                 if (range) {
                     const [lo, hi] = range;
@@ -1289,6 +1317,13 @@
             reader.readAsText(file);
         }
 
+        // Zona de "Crear Pedido" donde se hizo el último clic: 'library' (biblioteca), 'template' (plantilla) u 'other'.
+        let pLastClickZone = 'other';
+        document.addEventListener('mousedown', e => {
+            const t = e.target;
+            pLastClickZone = t.closest && t.closest('#pedido-library-section') ? 'library' : (t.closest && t.closest('#pedido-order-home') ? 'template' : 'other');
+        }, true);
+
         // --- PASTE GLOBAL ---
         document.addEventListener('paste', e => {
             if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -1334,7 +1369,8 @@
             // (esa usa currentView, que es de la OTRA pestaña y aquí daría un resultado incorrecto).
             const pedidoViewVisible = !document.getElementById('view-pedido').classList.contains('hidden');
             if (pedidoViewVisible) {
-                if (selectedImgCell && (selectedImgCell.field === 'img' || selectedImgCell.field === 'patch' || isCustomPatchCol(selectedImgCell.field))) {
+                // (Si lo último que se ha pulsado es la biblioteca, manda la biblioteca aunque quedara una celda seleccionada.)
+                if (pLastClickZone !== 'library' && selectedImgCell && (selectedImgCell.field === 'img' || selectedImgCell.field === 'patch' || isCustomPatchCol(selectedImgCell.field))) {
                     const dt = e.clipboardData || e.originalEvent.clipboardData;
                     const sheet = activeSheet();
                     const row = sheet && sheet.rows.find(r => r.id === selectedImgCell.rowId);
@@ -1371,7 +1407,13 @@
                             }
                         }
                     }
+                    // Pegado en una celda de la plantilla: termina aquí. Antes seguía hacia abajo y la misma foto
+                    // se añadía TAMBIÉN a la colección de la biblioteca que estuviera abierta.
+                    return;
                 }
+                // Solo se pega en la biblioteca si lo último que se ha pulsado es la propia biblioteca - si se
+                // estaba trabajando en la plantilla de pedido (sin celda de foto seleccionada) no se añade nada.
+                if (pLastClickZone !== 'library') return;
                 // No hay celda de foto/parche seleccionada: pegar en la colección de biblioteca activa, si está
                 // a la vista (el usuario la quiere rellenar rápido con Ctrl+V en vez de arrastrar una a una).
                 const libraryVisible = !document.getElementById('pedido-library-section').classList.contains('hidden');
@@ -2150,6 +2192,102 @@
             }
         }
 
+        // --- COMPARAR PRODUCTOS (Wishlist): las fotos seleccionadas lado a lado, con zoom/arrastre sincronizado ---
+        let compareKeys = [], compareZoom = [];
+        function wishlistColName(colId) {
+            for (const g of structure) for (const c of (g.collections || [])) {
+                if (c.id === colId) return c.name;
+                const sub = (c.subCols || []).find(x => x.id === colId);
+                if (sub) return c.name + ' · ' + sub.name;
+            }
+            return colId === CONSEGUIDAS_ID ? 'Conseguidas' : '';
+        }
+        window.openCompareModal = function() {
+            const keys = [...selectedItems].filter(k => { const [c, i] = k.split('|'); return db[c] && db[c][+i]; });
+            if (keys.length < 2) {
+                openConfirmNotice('Selecciona al menos 2 fotos (con la casilla de cada tarjeta) para compararlas.', () => {}, null, { confirmLabel: 'ENTENDIDO' });
+                return;
+            }
+            compareKeys = keys.slice(0, 8);
+            compareZoom = compareKeys.map(() => ({ scale: 1, x: 0, y: 0 }));
+            renderCompareGrid();
+            const m = document.getElementById('compare-modal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        };
+        window.closeCompareModal = function() {
+            const m = document.getElementById('compare-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+            document.getElementById('compare-grid').innerHTML = '';
+        };
+        window.compareRemove = function(i) {
+            compareKeys.splice(i, 1); compareZoom.splice(i, 1);
+            if (compareKeys.length < 2) { closeCompareModal(); return; }
+            renderCompareGrid();
+        };
+        window.compareResetZoom = function() {
+            compareZoom = compareKeys.map(() => ({ scale: 1, x: 0, y: 0 }));
+            compareKeys.forEach((_, i) => compareApply(i));
+        };
+        function compareApply(i) {
+            const img = document.getElementById('compare-img-' + i);
+            const z = compareZoom[i];
+            if (img && z) img.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.scale})`;
+        }
+        // Aplica el cambio a la foto i y, si el zoom está sincronizado, a todas las demás.
+        function compareUpdate(i, fn) {
+            const sync = document.getElementById('compare-sync').checked;
+            const targets = sync ? compareZoom.map((_, j) => j) : [i];
+            targets.forEach(j => { fn(compareZoom[j]); compareApply(j); });
+        }
+        function renderCompareGrid() {
+            const grid = document.getElementById('compare-grid');
+            const n = compareKeys.length;
+            const cols = n <= 2 ? n : n <= 4 ? 2 : n <= 6 ? 3 : 4;
+            const isNarrow = window.innerWidth < 768;
+            grid.style.gridTemplateColumns = `repeat(${isNarrow ? Math.min(2, n) : cols}, minmax(0, 1fr))`;
+            document.getElementById('compare-count').textContent = n + ' fotos';
+            grid.innerHTML = compareKeys.map((k, i) => {
+                const [c, idx] = k.split('|');
+                const item = db[c][+idx];
+                const extras = [item.nameNumber ? '👕 ' + escapeHtml(item.nameNumber) : '', item.patch && !item.patch.startsWith('data:image') ? '🛡️ ' + escapeHtml(item.patch) : '', item.patchName ? '🛡️ ' + escapeHtml(item.patchName) : ''].filter(Boolean).join(' · ');
+                return `<div class="relative flex flex-col min-h-0 bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden">
+                    <div class="flex items-center gap-2 px-3 py-1.5 border-b border-zinc-800 text-[11px]">
+                        <span class="text-sky-400 font-black">${i + 1}</span>
+                        <span class="text-zinc-300 font-bold uppercase truncate">${escapeHtml(wishlistColName(c))}</span>
+                        ${extras ? `<span class="text-zinc-500 truncate">${extras}</span>` : ''}
+                        <button onclick="compareRemove(${i})" title="Quitar de la comparación" class="del-x-btn del-x-btn-sm ml-auto shrink-0">✕</button>
+                    </div>
+                    <div class="compare-pane relative flex-1 min-h-[12rem] overflow-hidden cursor-grab bg-white/[0.03]" data-i="${i}">
+                        <img id="compare-img-${i}" src="${item.src}" draggable="false" class="absolute inset-0 w-full h-full object-contain select-none" style="transform-origin:center center">
+                        ${item.patch && item.patch.startsWith('data:image') ? `<img src="${item.patch}" class="absolute bottom-2 left-2 w-14 h-16 object-contain bg-white/90 rounded-lg pointer-events-none">` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+            grid.querySelectorAll('.compare-pane').forEach(pane => {
+                const i = +pane.dataset.i;
+                pane.addEventListener('wheel', e => {
+                    e.preventDefault();
+                    const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+                    compareUpdate(i, z => { z.scale = Math.min(8, Math.max(1, z.scale * f)); if (z.scale === 1) { z.x = 0; z.y = 0; } });
+                }, { passive: false });
+                pane.addEventListener('dblclick', () => {
+                    const zoomed = compareZoom[i].scale > 1;
+                    compareUpdate(i, z => { if (zoomed) { z.scale = 1; z.x = 0; z.y = 0; } else z.scale = 2.5; });
+                });
+                let drag = null;
+                pane.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; pane.setPointerCapture(e.pointerId); pane.style.cursor = 'grabbing'; });
+                pane.addEventListener('pointermove', e => {
+                    if (!drag) return;
+                    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+                    drag = { x: e.clientX, y: e.clientY };
+                    compareUpdate(i, z => { if (z.scale > 1) { z.x += dx; z.y += dy; } });
+                });
+                const end = () => { drag = null; pane.style.cursor = ''; };
+                pane.addEventListener('pointerup', end); pane.addEventListener('pointercancel', end);
+            });
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('compare-modal').classList.contains('hidden')) closeCompareModal(); });
+
         window.openMoveMultiModal = function() {
             const list = document.getElementById('move-multi-list');
             list.innerHTML = '';
@@ -2240,6 +2378,7 @@
                 document.querySelectorAll('.collection-section').forEach(el => el.classList.add('hidden'));
                 const targetSection = document.getElementById('sec-' + viewId);
                 if (targetSection) targetSection.classList.remove('hidden');
+                renderDirtyGridsOfSection(viewId);
                 
                 const activeLink = document.getElementById('link-' + viewId);
                 if (activeLink) {
@@ -3169,21 +3308,40 @@
             });
         }
 
+        // Velocidad: solo se dibujan las tarjetas de la colección que está abierta. Las demás se marcan como
+        // "pendientes" (wlDirtyGrids) y se dibujan al abrirlas (showView) - antes, cada guardado repintaba
+        // TODAS las fotos de TODAS las colecciones aunque no se vieran, y con muchas fotos se notaba lento.
+        const wlDirtyGrids = new Set();
+        function renderWishlistGrid(colId) {
+            const grid = document.getElementById(`grid-${colId}`);
+            if (!grid) return;
+            const frag = document.createDocumentFragment();
+            (db[colId] || []).forEach((item, index) => frag.appendChild(createImageCard(item, colId, index, false)));
+            grid.innerHTML = '';
+            grid.appendChild(frag);
+            wlDirtyGrids.delete(colId);
+        }
+        function renderDirtyGridsOfSection(colId) {
+            const col = structure.flatMap(g => g.collections).find(c => c.id === colId);
+            if (!col) return;
+            [col.id, ...(col.subCols || []).map(x => x.id)].forEach(id => { if (wlDirtyGrids.has(id)) renderWishlistGrid(id); });
+        }
         function updateAll() {
             let allImages = [];
             structure.forEach(group => {
                 group.collections.forEach(col => {
                     const items = db[col.id] || [];
+                    const sectionVisible = currentView === col.id;
 
                     // Fotos sueltas ("Sin clasificar" si la colección tiene subcolecciones)
                     const grid = document.getElementById(`grid-${col.id}`);
+                    items.forEach((item, index) => {
+                        if (item.customization && !item.nameNumber) { item.nameNumber = item.customization; delete item.customization; }
+                        allImages.push({ ...item, colId: col.id, index: index });
+                    });
                     if (grid) {
-                        grid.innerHTML = '';
-                        items.forEach((item, index) => {
-                            if (item.customization && !item.nameNumber) { item.nameNumber = item.customization; delete item.customization; }
-                            allImages.push({ ...item, colId: col.id, index: index });
-                            grid.appendChild(createImageCard(item, col.id, index, false));
-                        });
+                        if (sectionVisible) renderWishlistGrid(col.id);
+                        else { grid.innerHTML = ''; wlDirtyGrids.add(col.id); }
                     }
 
                     // Subcolecciones (columnas)
@@ -3194,13 +3352,13 @@
                         const sCount = document.getElementById(`count-${sub.id}`);
                         if (sCount) sCount.innerText = sItems.length;
                         const sGrid = document.getElementById(`grid-${sub.id}`);
+                        sItems.forEach((item, index) => {
+                            if (item.customization && !item.nameNumber) { item.nameNumber = item.customization; delete item.customization; }
+                            allImages.push({ ...item, colId: sub.id, index: index });
+                        });
                         if (sGrid) {
-                            sGrid.innerHTML = '';
-                            sItems.forEach((item, index) => {
-                                if (item.customization && !item.nameNumber) { item.nameNumber = item.customization; delete item.customization; }
-                                allImages.push({ ...item, colId: sub.id, index: index });
-                                sGrid.appendChild(createImageCard(item, sub.id, index, false));
-                            });
+                            if (sectionVisible) renderWishlistGrid(sub.id);
+                            else { sGrid.innerHTML = ''; wlDirtyGrids.add(sub.id); }
                         }
                     });
 
@@ -3264,7 +3422,7 @@
 
             div.innerHTML = `
                 <div class="absolute inset-0 z-0" ${dragAttrs}></div>
-                <img src="${item.src}" draggable="false" class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none relative z-0" alt="Producto">
+                <img src="${item.src}" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none relative z-0" alt="Producto">
                 ${favBtn}
                 ${selectBtn}
                 ${relBadge}
@@ -4024,11 +4182,11 @@
 
         function pCardHTML(item, colId, index) {
             const isPatch = pIsPatchCollection(colId);
-            return `<div class="relative group aspect-[3/4] bg-zinc-900 rounded-xl overflow-hidden border ${isPatch ? 'border-amber-500/40 hover:border-amber-400' : 'border-zinc-800 hover:border-sky-400'} transition-all cursor-pointer"
+            return `<div class="lib-card relative group aspect-[3/4] bg-zinc-900 rounded-xl overflow-hidden border ${isPatch ? 'border-amber-500/40 hover:border-amber-400' : 'border-zinc-800 hover:border-sky-400'} transition-all cursor-pointer"
                     draggable="true" ondragstart="pDragStart(event, '${colId}', ${index})" ondragend="pDragEndCard()"
                     ondragover="pCardDragOver(event)" ondragleave="pCardDragLeave(event)" ondrop="pCardDrop(event, '${colId}', ${index})"
                     onclick="pOpenModal('${colId}', ${index})">
-                <img src="${item.src}" draggable="false" class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none">
+                <img src="${item.src}" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none">
                 ${isPatch ? `
                 <div class="absolute inset-0 z-10 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
                     <button onclick="event.stopPropagation(); sendPatchToOrder('${colId}', ${index})" title="Enviar a un producto del pedido" class="px-2.5 py-1.5 rounded-full bg-amber-500/90 text-black text-[9px] font-bold uppercase cursor-pointer">📎 Enviar a pedido</button>
@@ -4124,11 +4282,15 @@
                 input.onchange = () => pHandleFiles(input.files, pCurrentView); input.click();
             });
             const area = document.getElementById('pedido-main-drop-area');
+            // La plantilla de pedido está DENTRO de esta zona: lo que se suelta sobre ella nunca va a la colección.
+            const overTemplate = e => !!(e.target && e.target.closest && e.target.closest('#pedido-order-home'));
             ['dragenter', 'dragover'].forEach(n => area.addEventListener(n, e => {
+                if (overTemplate(e)) { area.classList.remove('section-drop-active'); return; }
                 if (dtHasDroppableImage(e.dataTransfer) || libraryDragSrc) { e.preventDefault(); area.classList.add('section-drop-active'); }
             }));
             ['dragleave', 'drop'].forEach(n => area.addEventListener(n, () => area.classList.remove('section-drop-active')));
             area.addEventListener('drop', e => {
+                if (overTemplate(e)) return;
                 if (pCurrentView && pSectionDrop(e, pCurrentView)) return;
                 if (dtHasDroppableImage(e.dataTransfer) && pCurrentView) { e.preventDefault(); pAddDroppedImages(e.dataTransfer, pCurrentView); }
             });
@@ -4704,7 +4866,7 @@
             const es = sheet && sheet.style === 'es';
             const cols = [
                 { key: 'version', zh: '版本', es: 'Versión', type: 'text', w: 70 },
-                { key: 'img', zh: '产品图片', es: 'Producto', type: 'img', w: 90 },
+                { key: 'img', zh: '产品图片', es: 'Producto', type: 'img', w: 135 },
                 { key: 'qty', zh: '数量', es: 'Cantidad', type: 'number', w: 65 },
                 { key: 'size', zh: '尺码', es: 'Talla', type: 'text', w: 65 }
             ];
@@ -4714,7 +4876,7 @@
             } else {
                 cols.push({ key: 'nameNumber', zh: '印刷名字/号码', es: 'Nombre y Número', type: 'name-number', w: 150 });
             }
-            cols.push({ key: 'patch', zh: '补丁', es: 'Parche', type: 'patch', w: 90 });
+            cols.push({ key: 'patch', zh: '补丁', es: 'Parche', type: 'patch', w: 125 });
             cols.push({ key: 'unitPrice', zh: '单价', es: es ? 'Precio x Unidad' : 'P. unitario', type: 'number', w: 85 });
             cols.push({ key: 'price', zh: '价格', es: 'Precio', type: 'number', w: 80 });
             cols.push({ key: 'priceTotal', zh: '总价', es: 'Precio Total', type: 'total', w: 90 });
@@ -4731,7 +4893,7 @@
         // Columnas fijas + columnas personalizadas de la hoja, en un solo orden (aplica sheet.colOrder si el usuario ha arrastrado alguna),
         // y sin las que el usuario haya quitado de esta hoja (sheet.hiddenColumns).
         function getOrderedColumns(sheet) {
-            const all = getOrderColumns(sheet).concat((sheet.customColumns || []).map(c => ({ key: c.id, es: c.label, type: c.kind === 'patch' ? 'patch' : 'custom', kind: c.kind, w: c.w || 100, isCustom: true })));
+            const all = getOrderColumns(sheet).concat((sheet.customColumns || []).map(c => ({ key: c.id, es: c.label, type: c.kind === 'patch' ? 'patch' : 'custom', kind: c.kind, w: c.w || (c.kind === 'patch' ? 125 : 100), isCustom: true })));
             let ordered;
             if (Array.isArray(sheet.colOrder) && sheet.colOrder.length) {
                 const map = new Map(all.map(c => [c.key, c]));
@@ -4875,6 +5037,16 @@
                     s.style = /nuevo\s*pedido/i.test(s.name || '') ? 'es' : 'zh';
                 }
             });
+            // Columnas de foto más anchas por defecto (las fotos suelen ser cuadradas y se veían pequeñas): una
+            // sola vez, si el ancho guardado de Producto/Parche es menor que el nuevo por defecto, se sube a él.
+            // Después se puede seguir cambiando a mano como siempre.
+            if (!pOrders.imgColsWidened) {
+                const cw = pOrders.colWidths || {};
+                if (cw.img && cw.img < 135) cw.img = 135;
+                if (cw.patch && cw.patch < 125) cw.patch = 125;
+                pOrders.colWidths = cw;
+                pOrders.imgColsWidened = true;
+            }
             const as = activeSheet();
             if (!as.rows.length) as.rows.push(newOrderRow());
             renderOrderSheetsBar();
@@ -5285,6 +5457,10 @@
                     cellClipboard = { type: 'text', value: row.version || '' };
                     e.preventDefault();
                     if (key === 'x') { pushOrderUndoSnapshot(); row.version = ''; savePOrders(); refreshVersionCellDOM(row.id); }
+                } else if (field === 'size') {
+                    cellClipboard = { type: 'text', value: row.size || '' };
+                    e.preventDefault();
+                    if (key === 'x') { pushOrderUndoSnapshot(); row.size = ''; savePOrders(); refreshSizeCellDOM(row.id); }
                 }
                 return;
             }
@@ -5303,8 +5479,82 @@
                 row.version = cellClipboard.value;
                 savePOrders();
                 refreshVersionCellDOM(row.id);
+            } else if (field === 'size' && cellClipboard && cellClipboard.type === 'text') {
+                e.preventDefault();
+                pushOrderUndoSnapshot();
+                row.size = cellClipboard.value;
+                savePOrders();
+                refreshSizeCellDOM(row.id);
             }
         });
+
+        // --- Talla: desplegable fijo (adulto S…3XL + submenú de niños) en vez de texto libre. El valor guardado
+        // en la fila sigue siendo texto normal (row.size), así que las tallas ya escritas antes se conservan
+        // y se siguen viendo tal cual aunque no estén en la lista.
+        const ADULT_SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
+        const KID_SIZES = ['2/3 años', '3/4 años', '4/5 años', '6/7 años', '8/9 años', '10/11 años', '12/13 años'];
+        let sizePickerRowId = null, sizePickerKidsOpen = false;
+        function renderSizeCellInner(row) {
+            const val = row.size || '';
+            return `<button type="button" data-size-trigger onclick="setSelectedImgCell('${row.id}','size'); openSizeDropdown('${row.id}', event)" class="cell-text w-full h-full min-w-[3rem] text-center bg-transparent border-0 rounded-xl px-1 text-gray-900 cursor-pointer hover:bg-gray-100 flex items-center justify-center">${val ? escapeHtml(val) : '<span data-empty-hint class="text-gray-300 normal-case font-normal">Elegir ▾</span>'}</button>`;
+        }
+        function refreshSizeCellDOM(rowId) {
+            const sheet = activeSheet();
+            const row = sheet && sheet.rows.find(r => r.id === rowId);
+            const td = document.getElementById('cell-size-' + rowId);
+            if (td && row) td.innerHTML = renderSizeCellInner(row);
+        }
+        function renderSizeMenuContent() {
+            const menu = document.getElementById('size-picker-menu');
+            const sheet = activeSheet();
+            const row = sheet && sheet.rows.find(r => r.id === sizePickerRowId);
+            if (!menu || !row) return;
+            const current = row.size || '';
+            const item = (v, extra) => `<button type="button" onclick="event.stopPropagation(); selectSizeOption('${escAttr(v)}')" class="w-full text-left px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-100 cursor-pointer ${v === current ? 'bg-sky-50 font-bold' : ''} ${extra || ''}">${v === current ? '✓ ' : ''}${escapeHtml(v)}</button>`;
+            const kidsActive = KID_SIZES.includes(current);
+            menu.innerHTML = ADULT_SIZES.map(v => item(v)).join('') +
+                `<button type="button" onclick="event.stopPropagation(); toggleSizeKids()" class="w-full text-left px-3 py-1.5 text-xs font-bold text-sky-600 hover:bg-gray-100 cursor-pointer border-t border-gray-200 mt-1 flex items-center justify-between">👶 Niños${kidsActive ? ' ✓' : ''}<span>${sizePickerKidsOpen ? '▴' : '▾'}</span></button>` +
+                (sizePickerKidsOpen ? `<div class="bg-sky-50/60 border-y border-sky-100">${KID_SIZES.map(v => item(v, 'pl-5')).join('')}</div>` : '') +
+                (current ? `<button type="button" onclick="event.stopPropagation(); selectSizeOption('')" class="w-full text-left px-3 py-1.5 text-xs text-gray-400 hover:bg-gray-100 cursor-pointer border-t border-gray-200 mt-1">✕ Vaciar</button>` : '');
+        }
+        function positionSizeMenu(anchorRect) {
+            const menu = document.getElementById('size-picker-menu');
+            menu.style.left = anchorRect.left + 'px';
+            menu.style.top = (anchorRect.bottom + 4) + 'px';
+            const r = menu.getBoundingClientRect();
+            if (r.bottom > window.innerHeight - 8) menu.style.top = Math.max(8, anchorRect.top - r.height - 4) + 'px';
+        }
+        let sizePickerAnchor = null;
+        window.openSizeDropdown = function(rowId, event) {
+            if (event) { event.stopPropagation(); event.preventDefault(); }
+            const menu = document.getElementById('size-picker-menu');
+            if (sizePickerRowId === rowId && !menu.classList.contains('hidden')) { closeSizeDropdown(); return; }
+            sizePickerRowId = rowId;
+            const sheet = activeSheet();
+            const row = sheet && sheet.rows.find(r => r.id === rowId);
+            sizePickerKidsOpen = !!(row && KID_SIZES.includes(row.size));
+            renderSizeMenuContent();
+            sizePickerAnchor = event.currentTarget.getBoundingClientRect();
+            menu.classList.remove('hidden');
+            positionSizeMenu(sizePickerAnchor);
+        };
+        window.toggleSizeKids = function() {
+            sizePickerKidsOpen = !sizePickerKidsOpen;
+            renderSizeMenuContent();
+            if (sizePickerAnchor) positionSizeMenu(sizePickerAnchor);
+        };
+        function closeSizeDropdown() {
+            sizePickerRowId = null;
+            const menu = document.getElementById('size-picker-menu');
+            if (menu) menu.classList.add('hidden');
+        }
+        window.selectSizeOption = function(value) {
+            const sheet = activeSheet();
+            const row = sheet && sheet.rows.find(r => r.id === sizePickerRowId);
+            if (row) { pushOrderUndoSnapshot(); row.size = value; savePOrders(); refreshSizeCellDOM(row.id); }
+            closeSizeDropdown();
+        };
+        document.addEventListener('click', (e) => { if (sizePickerRowId && !e.target.closest('#size-picker-menu') && !e.target.closest('[data-size-trigger]')) closeSizeDropdown(); });
 
         // --- Variante "Versión": lista de opciones elegibles (FAN/PLAYER/RETRO...), editable por el usuario
         // (añadir/renombrar/eliminar/reordenar) en vez de texto libre. Igual que pedidosClientes, el propio
@@ -5312,6 +5562,36 @@
         // opciones se ofrecen al elegir, así que filas ya existentes con un valor no siguen intactas si se
         // renombra/elimina esa opción de la lista.
         let pedidoVersionOptions = ['FAN', 'PLAYER', 'RETRO'];
+        // Traducción al inglés de cada opción de versión (se calcula al vuelo con un diccionario de términos
+        // de camisetas - no se guarda nada nuevo, así que no cambia el formato de los datos ni la sincronización).
+        // En el desplegable cada opción tiene su botón 🇬🇧 para ponerla en inglés en vez de en español.
+        const VERSION_EN_PHRASES = [
+            ['VERSION JUGADOR', 'PLAYER VERSION'], ['VERSION FAN', 'FAN VERSION'], ['VERSION AFICIONADO', 'FAN VERSION'],
+            ['MANGA LARGA', 'LONG SLEEVE'], ['MANGA CORTA', 'SHORT SLEEVE'], ['SIN MANGAS', 'SLEEVELESS'],
+            ['EDICION ESPECIAL', 'SPECIAL EDITION'], ['EDICION LIMITADA', 'LIMITED EDITION'],
+            ['PANTALON CORTO', 'SHORTS'], ['PANTALONES CORTOS', 'SHORTS'], ['PANTALON LARGO', 'TROUSERS'],
+            ['PRIMERA EQUIPACION', 'HOME KIT'], ['SEGUNDA EQUIPACION', 'AWAY KIT'], ['TERCERA EQUIPACION', 'THIRD KIT'],
+            ['CUARTA EQUIPACION', 'FOURTH KIT'], ['PRE PARTIDO', 'PRE-MATCH'], ['PREPARTIDO', 'PRE-MATCH'],
+            ['CORTAVIENTOS', 'WINDBREAKER']
+        ];
+        const VERSION_EN_WORDS = {
+            FAN: 'FAN', AFICIONADO: 'FAN', JUGADOR: 'PLAYER', RETRO: 'RETRO', VERSION: 'VERSION', MANGA: 'SLEEVE',
+            NINO: 'KIDS', NINOS: 'KIDS', NINA: 'GIRLS', INFANTIL: 'KIDS', BEBE: 'BABY', MUJER: 'WOMEN', HOMBRE: 'MEN',
+            CONJUNTO: 'KIT', EQUIPACION: 'KIT', CAMISETA: 'JERSEY', CAMISETAS: 'JERSEYS', CHAQUETA: 'JACKET',
+            CHANDAL: 'TRACKSUIT', SUDADERA: 'HOODIE', ABRIGO: 'COAT', PLUMIFERO: 'PUFFER JACKET', PANTALON: 'PANTS',
+            CALCETINES: 'SOCKS', MEDIAS: 'SOCKS', PORTERO: 'GOALKEEPER', ENTRENAMIENTO: 'TRAINING', POLO: 'POLO',
+            LOCAL: 'HOME', VISITANTE: 'AWAY', ESPECIAL: 'SPECIAL', EDICION: 'EDITION', LIMITADA: 'LIMITED',
+            CONMEMORATIVA: 'COMMEMORATIVE', ANIVERSARIO: 'ANNIVERSARY', CLASICA: 'CLASSIC', CLASICO: 'CLASSIC',
+            LARGA: 'LONG', LARGO: 'LONG', CORTA: 'SHORT', CORTO: 'SHORT', PARCHE: 'PATCH', PARCHES: 'PATCHES',
+            CON: 'WITH', SIN: 'WITHOUT', Y: 'AND', NEGRA: 'BLACK', BLANCA: 'WHITE', ROJA: 'RED', AZUL: 'BLUE',
+            VERDE: 'GREEN', AMARILLA: 'YELLOW', DORADA: 'GOLD', ROSA: 'PINK', GRIS: 'GREY'
+        };
+        function versionToEnglish(opt) {
+            if (!opt) return '';
+            let t = ' ' + String(opt).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim() + ' ';
+            VERSION_EN_PHRASES.forEach(([es, en]) => { t = t.split(' ' + es + ' ').join(' ' + en + ' '); });
+            return t.trim().split(' ').map(w => VERSION_EN_WORDS[w] || w).join(' ').replace(/\bKIT KIDS\b|\bKIDS KIT\b/, 'KIDS KIT');
+        }
         function saveVersionOptions() { try { localStorage.setItem('pedido_version_opciones_v1', JSON.stringify(pedidoVersionOptions)); } catch (e) {} mirrorSettings(); }
         function renderVersionCellInner(row) {
             const val = row.version || '';
@@ -5385,11 +5665,14 @@
             const menu = document.getElementById('version-picker-menu');
             if (!menu || !versionPickerTarget) return;
             const current = versionPickerTarget.getValue() || '';
-            menu.innerHTML = pedidoVersionOptions.map((opt, i) => `
-                <div class="flex items-center gap-0.5 px-1.5 py-1 hover:bg-gray-100 ${opt === current ? 'bg-sky-50' : ''}">
-                    <span onclick="selectVersionOption('${escAttr(opt)}')" class="flex-1 text-xs text-gray-700 cursor-pointer truncate px-1">${opt === current ? '✓ ' : ''}${escapeHtml(opt)}</span>
+            menu.innerHTML = pedidoVersionOptions.map((opt, i) => {
+                const en = versionToEnglish(opt);
+                return `
+                <div class="flex items-center gap-0.5 px-1.5 py-1 hover:bg-gray-100 ${opt === current || en === current ? 'bg-sky-50' : ''}">
+                    <span onclick="selectVersionOption('${escAttr(opt)}')" title="Poner en español" class="flex-1 text-xs text-gray-700 cursor-pointer truncate px-1">${opt === current ? '✓ ' : ''}${escapeHtml(opt)}</span>
+                    <button type="button" onclick="event.stopPropagation(); selectVersionOption('${escAttr(en)}')" title="Poner en inglés" class="shrink-0 max-w-[9rem] truncate text-[10px] px-1.5 py-0.5 rounded-full border cursor-pointer ${en === current && en !== opt ? 'border-sky-500 bg-sky-100 text-sky-700 font-bold' : 'border-gray-200 text-gray-500 hover:border-sky-400 hover:text-sky-600'}">🇬🇧 ${escapeHtml(en)}</button>
                     <button data-version-opt-trigger onclick="toggleVersionOptionMenu(${i}, event)" title="Opciones" class="text-gray-400 hover:text-black text-xs w-5 h-5 shrink-0 cursor-pointer font-black">⋯</button>
-                </div>`).join('') +
+                </div>`; }).join('') +
                 `<div class="border-t border-gray-200 mt-1 pt-1">
                     <button onclick="event.stopPropagation(); openInput('add-version-opcion', null, null, event)" class="w-full px-2 py-1.5 text-left text-xs text-sky-600 hover:bg-gray-100 cursor-pointer">➕ Añadir opción</button>
                     ${current ? `<button onclick="event.stopPropagation(); selectVersionOption('')" class="w-full px-2 py-1.5 text-left text-xs text-gray-400 hover:bg-gray-100 cursor-pointer">✕ Vaciar</button>` : ''}
@@ -5460,7 +5743,7 @@
             const boxStyle = `style="height:${boxH}px"`;
             const isPatch = field === 'patch';
             if (src && src.startsWith('data:image')) {
-                return `<div class="relative group w-full mx-auto" onclick="setSelectedImgCell('${row.id}','${selField}')" ${boxStyle}>
+                return `<div class="relative group w-full mx-auto" ondragover="orderCellDragOver(event)" ondragleave="orderCellDragLeave(event)" ondrop="handleOrderImageDrop(event, '${row.id}', '${selField}')" onclick="setSelectedImgCell('${row.id}','${selField}')" ${boxStyle}>
                     <img src="${src}" class="w-full h-full object-contain mx-auto">
                     <button onclick="event.stopPropagation(); clearOrderRowImage('${row.id}','${selField}')" title="Quitar foto" class="del-x-btn del-x-btn-sm absolute top-0.5 right-0.5 print:hidden">✕</button>
                     <div class="absolute inset-0 hidden group-hover:flex print:hidden items-center justify-center bg-black/40 rounded-2xl gap-1">
@@ -5550,6 +5833,7 @@
                     </td>`;
                 }
                 if (c.key === 'version') return `<td id="cell-version-${row.id}"${cellHStyle} class="border-b border-b-black p-1 align-middle text-center relative">${renderVersionCellInner(row)}</td>`;
+                if (c.key === 'size') return `<td id="cell-size-${row.id}"${cellHStyle} class="border-b border-b-black p-1 align-middle text-center">${renderSizeCellInner(row)}</td>`;
                 if (c.key === 'img') return `<td id="cell-img-${row.id}" class="border-b border-b-black p-1 align-middle text-center">${renderImgCellInner(row, 'img')}</td>`;
                 if (c.key === 'patch') return `<td id="cell-patch-${row.id}" class="border-b border-b-black p-1 align-middle text-center">${renderImgCellInner(row, 'patch')}</td>`;
                 if (c.key === 'nameNumber') return `<td${cellHStyle} class="border-b border-b-black p-1 align-middle text-center">${nameNumberCellCombined}</td>`;
@@ -5850,7 +6134,7 @@
                     gr.items.forEach(it => {
                         pickerImages.push(it.src);
                         html += `<div class="relative">
-                            <img src="${it.src}" onclick="pickLibraryImage(${pickerImages.length - 1})" class="aspect-[3/4] w-full object-cover rounded-xl border border-zinc-700 hover:border-sky-400 cursor-pointer">
+                            <img src="${it.src}" loading="lazy" decoding="async" onclick="pickLibraryImage(${pickerImages.length - 1})" class="aspect-[3/4] w-full object-cover rounded-xl border border-zinc-700 hover:border-sky-400 cursor-pointer">
                             ${it.name ? `<div class="absolute bottom-0 inset-x-0 py-0.5 px-1 bg-black/80 text-amber-300 text-[8px] font-bold uppercase text-center truncate pointer-events-none rounded-b-xl">${escapeHtml(it.name)}</div>` : ''}
                         </div>`;
                     });
@@ -6023,7 +6307,52 @@
             if (!hasAddressData(sheet.address)) warnings.push('sin la columna de dirección de envío (todavía está vacía)');
             return warnings;
         }
+        // Productos (filas) a los que les falta versión, foto, cantidad o talla - solo de las columnas visibles
+        // en la hoja y sin contar la fila en blanco que nunca se ha tocado. Devuelve [{ row, index, missing: [...] }].
+        const REQUIRED_ROW_FIELDS = [
+            { key: 'version', label: 'versión' }, { key: 'img', label: 'imagen' },
+            { key: 'qty', label: 'cantidad' }, { key: 'size', label: 'talla' }
+        ];
+        function findIncompleteOrderRows(sheet) {
+            const hidden = sheet.hiddenColumns || [];
+            const fields = REQUIRED_ROW_FIELDS.filter(f => !hidden.includes(f.key));
+            const out = [];
+            (sheet.rows || []).forEach((row, index) => {
+                if (isEmptyOrderRow(row)) return;
+                const missing = fields.filter(f => !String(row[f.key] == null ? '' : row[f.key]).trim()).map(f => f.label);
+                if (missing.length) out.push({ row, index, missing });
+            });
+            return out;
+        }
+        // Marca en rojo un momento las celdas que faltan, para encontrarlas rápido al elegir "Arreglarlo".
+        function flashIncompleteOrderCells(list) {
+            const keyOf = { 'versión': 'version', 'imagen': 'img', 'cantidad': 'qty', 'talla': 'size' };
+            let first = null;
+            list.forEach(({ row, missing }) => missing.forEach(m => {
+                const el = cellElementFor(row.id, keyOf[m]);
+                const td = el && (el.tagName === 'TD' ? el : el.closest('td'));
+                if (!td) return;
+                if (!first) first = td;
+                td.classList.add('cell-missing-flash');
+                setTimeout(() => td.classList.remove('cell-missing-flash'), 4000);
+            }));
+            if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        // Si hay productos incompletos, pregunta antes de seguir (Continuar) o deja arreglarlo (cancela y marca
+        // las celdas). Si no falta nada, sigue directamente.
+        function checkIncompleteRowsThen(actionLabel, onContinue) {
+            const list = findIncompleteOrderRows(activeSheet());
+            if (!list.length) { onContinue(); return; }
+            const lines = list.slice(0, 8).map(({ index, missing }) => `• Producto ${index + 1}: falta ${missing.join(', ')}`);
+            if (list.length > 8) lines.push(`• …y ${list.length - 8} más`);
+            const msg = `⚠️ Hay ${list.length} producto${list.length === 1 ? '' : 's'} incompleto${list.length === 1 ? '' : 's'}:\n\n${lines.join('\n')}\n\n¿Quieres ${actionLabel} igualmente o prefieres arreglarlo antes?`;
+            openConfirmNotice(msg, () => setTimeout(onContinue, 0), () => flashIncompleteOrderCells(list), { confirmLabel: 'CONTINUAR', cancelLabel: 'ARREGLARLO' });
+        }
         window.printOrder = function(event) {
+            const btnEvent = event && { target: event.target };
+            checkIncompleteRowsThen('descargarlo', () => printOrderChecked(btnEvent));
+        };
+        function printOrderChecked(event) {
             const sheet = activeSheet();
             const warnings = buildOrderPrintWarnings(sheet);
             if (warnings.length) {
@@ -6031,7 +6360,18 @@
             } else {
                 generateOrderPdf(event);
             }
-        };
+        }
+        function orderAddressPdfLines(a) {
+            const lines = [];
+            if (a.dest) lines.push('Destinatario: ' + a.dest);
+            if (a.dir) lines.push('Dirección: ' + a.dir);
+            if (a.cp) lines.push('C.P.: ' + a.cp);
+            if (a.ciudad) lines.push('Ciudad: ' + a.ciudad);
+            if (a.prov) lines.push('Provincia: ' + a.prov);
+            if (a.pais) lines.push('País: ' + a.pais);
+            if (a.tel) lines.push('Tel: ' + a.tel);
+            return lines;
+        }
         async function generateOrderPdf(event) {
             const btn = event && event.target && event.target.closest ? event.target.closest('button') : null;
             const btnOriginal = btn ? btn.innerHTML : null;
@@ -6085,7 +6425,31 @@
                     const patch = patchRatio ? containFit(currentPatchColW, finalRowH - 16, patchRatio) : null;
                     rowOverrides.push({ trId: tr.id, rowH: finalRowH, deltaH: Math.max(0, finalRowH - currentRowH), img, patch });
                 });
-                const extraHeight = rowOverrides.reduce((s, r) => s + r.deltaH, 0);
+                let extraHeight = rowOverrides.reduce((s, r) => s + r.deltaH, 0);
+
+                // La dirección se dibuja como texto del PDF (más abajo) dentro de su recuadro, que mide lo mismo
+                // que todas las filas juntas. Con un solo producto (o pocos) ese recuadro se quedaba corto y la
+                // dirección se salía por abajo: aquí se mide cuánto ocupará el texto ya partido en líneas y, si no
+                // cabe, la última fila se alarga lo justo en el PDF para que la dirección quede dentro.
+                let addrExtraPx = 0;
+                if (addrHasData) {
+                    try {
+                        const addrCellLive = document.getElementById('cell-addr');
+                        const tbodyLive = document.getElementById('order-tbody');
+                        if (addrCellLive && tbodyLive) {
+                            const cssPerMm = table.scrollWidth / (297 - 8 * 2);
+                            const mmW = Math.max(20, addrCellLive.getBoundingClientRect().width / cssPerMm - 4);
+                            const probe = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+                            probe.setFontSize(9);
+                            const wrapped = probe.splitTextToSize(orderAddressPdfLines(sheet.address || {}), mmW);
+                            const lineMm = 9 * 1.35 * 25.4 / 72;
+                            const neededPx = (5 + wrapped.length * lineMm + 4) * cssPerMm;
+                            const bodyPx = tbodyLive.getBoundingClientRect().height + extraHeight;
+                            if (neededPx > bodyPx) addrExtraPx = Math.ceil(neededPx - bodyPx);
+                        }
+                    } catch (e) {}
+                }
+                extraHeight += addrExtraPx;
                 // (Ya no hace falta restar el ancho de ninguna columna de acciones - esa columna se eliminó
                 // del todo, en vez de solo ocultarla con print:hidden como antes; ver renderOrderRowHTML.)
 
@@ -6149,7 +6513,7 @@
                         });
                         // El botón de la celda de Versión es también un control nativo (<button>) con el mismo
                         // problema de centrado que un <input> en html2canvas - mismo arreglo, sustituir por <div>.
-                        clonedDoc.querySelectorAll('#order-tbody button[data-version-trigger]').forEach(btn => {
+                        clonedDoc.querySelectorAll('#order-tbody button[data-version-trigger], #order-tbody button[data-size-trigger]').forEach(btn => {
                             const div = clonedDoc.createElement('div');
                             div.textContent = btn.textContent;
                             div.className = btn.className;
@@ -6177,6 +6541,16 @@
                                 if (img) { img.style.width = r.patch.w + 'px'; img.style.height = r.patch.h + 'px'; img.style.maxWidth = 'none'; }
                             }
                         });
+                        // Espacio extra para que la dirección quepa entera en su recuadro (ver addrExtraPx arriba).
+                        if (addrExtraPx > 0) {
+                            const trs = clonedDoc.querySelectorAll('#order-tbody tr');
+                            const lastTr = trs[trs.length - 1];
+                            if (lastTr) {
+                                const newH = lastTr.getBoundingClientRect().height + addrExtraPx;
+                                lastTr.style.height = newH + 'px';
+                                lastTr.querySelectorAll('td[style*="height"]').forEach(td => { td.style.height = newH + 'px'; });
+                            }
+                        }
                         // Parte inferior de cada fila ya con todos los cambios de arriba (alto final), para que
                         // al paginar el PDF se corte siempre ENTRE filas y no por la mitad de una.
                         const tableTop = clonedDoc.getElementById('order-table').getBoundingClientRect().top;
@@ -6244,15 +6618,7 @@
                         // igual que en pantalla (la celda de dirección es "text-center").
                         const mmX = canvasX / pxPerMm + margin + 2 + mmW / 2;
                         const mmY = (canvasY - pageIndex * pageHeightPx) / pxPerMm + margin + 5;
-                        const a = sheet.address || {};
-                        const lines = [];
-                        if (a.dest) lines.push('Destinatario: ' + a.dest);
-                        if (a.dir) lines.push('Dirección: ' + a.dir);
-                        if (a.cp) lines.push('C.P.: ' + a.cp);
-                        if (a.ciudad) lines.push('Ciudad: ' + a.ciudad);
-                        if (a.prov) lines.push('Provincia: ' + a.prov);
-                        if (a.pais) lines.push('País: ' + a.pais);
-                        if (a.tel) lines.push('Tel: ' + a.tel);
+                        const lines = orderAddressPdfLines(sheet.address || {});
                         if (lines.length) {
                             pdf.setPage(pageIndex + 1);
                             pdf.setFontSize(9);
@@ -6279,6 +6645,9 @@
         // Guardar pedido: pide directamente cliente y cuánto ha pagado (mostrando el total para poder sacar el porcentaje), y manda una foto fija de la hoja actual a "Pedidos".
         window.openSaveOrderModal = function(event) {
             if (event) event.stopPropagation();
+            checkIncompleteRowsThen('guardarlo', openSaveOrderModalChecked);
+        };
+        function openSaveOrderModalChecked() {
             const sel = document.getElementById('save-order-cliente');
             sel.innerHTML = `<option value="">— Sin cliente —</option>` + pedidosClientes.map(c => `<option value="${escAttr(c)}">${escapeHtml(c)}</option>`).join('');
             const selProv = document.getElementById('save-order-proveedor');
@@ -6286,7 +6655,7 @@
             document.getElementById('save-order-paid').value = '';
             updateSaveOrderSummary();
             document.getElementById('save-order-modal').classList.remove('hidden');
-        };
+        }
         window.closeSaveOrderModal = function() { document.getElementById('save-order-modal').classList.add('hidden'); };
         function saveOrderModalTotal() {
             return activeSheet().rows.reduce((s, r) => s + (computeRowPrice(r) || 0), 0);
@@ -6295,6 +6664,9 @@
             const total = saveOrderModalTotal();
             const paid = parseFloat(document.getElementById('save-order-paid').value) || 0;
             const remaining = Math.max(0, total - paid);
+            // Los pedidos de DROPSHIPPING siempre vienen pagados: no hace falta el botón "Pagado todo".
+            const cli = (document.getElementById('save-order-cliente').value || '').toUpperCase();
+            document.getElementById('save-order-fullpaid-btn').classList.toggle('hidden', cli.includes('DROPSHIPPING'));
             const percent = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
             document.getElementById('save-order-total').textContent = formatMoney(total) + ' €';
             document.getElementById('save-order-percent').textContent = percent + '% pagado';
