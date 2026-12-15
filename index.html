@@ -1342,6 +1342,7 @@
                         db = imported; // copia antigua: solo contenía la wishlist
                         await saveDB();
                     }
+                    zsClearRemovedDupes();
                     zsMarkImportApproved();
                     location.reload(); // el propio reload ya es la señal de éxito, no depende de un alert()
                 }, null, { title: 'Confirmar Importación', confirmLabel: 'IMPORTAR', theme: 'blue', icon: '📥' });
@@ -2343,12 +2344,21 @@
             // Copia de seguridad completa ANTES de borrar nada.
             const btn = document.getElementById('dupes-confirm-btn');
             btn.textContent = '⏳ Guardando copia…';
-            let ok = false;
+            let ok = false, kept = false;
+            const backupJson = JSON.stringify(buildFullBackup());
+            // Copia también dentro del navegador, por si la descarga no se puede hacer.
+            try { await localforage.setItem('wishlist_copia_antes_de_quitar_repetidos', JSON.parse(backupJson)); kept = true; } catch (e) {}
             try {
-                ok = await saveFileUniversal(`wishlist_copia_antes_de_quitar_repetidos_${new Date().toISOString().split('T')[0]}.json`, new Blob([JSON.stringify(buildFullBackup())], { type: 'application/json' }));
+                ok = await saveFileUniversal(`wishlist_copia_antes_de_quitar_repetidos_${new Date().toISOString().split('T')[0]}.json`, new Blob([backupJson], { type: 'application/json' }));
             } catch (e) { ok = false; }
             btn.textContent = 'Borrar marcadas';
-            if (!ok) { alert('No se pudo guardar la copia de seguridad, así que no se ha borrado nada.'); return; }
+            if (!ok && !kept) {
+                openConfirmDelete('No se pudo guardar la copia de seguridad. ¿Borrar los repetidos igualmente?', () => removeChosenDuplicates(chosen, false), null, { title: 'Sin copia de seguridad', confirmLabel: 'BORRAR IGUALMENTE' });
+                return;
+            }
+            await removeChosenDuplicates(chosen, ok);
+        };
+        async function removeChosenDuplicates(chosen, downloaded) {
             const fill = (keep, rem) => {
                 ['nameNumber', 'patch', 'patchName'].forEach(f => { if (!keep[f] && rem[f]) keep[f] = rem[f]; });
                 if (rem.fav && !keep.fav) keep.fav = true;
@@ -2361,18 +2371,22 @@
             const byCol = {};
             chosen.forEach(d => { (byCol[d.colId] = byCol[d.colId] || []).push(d); });
             let removed = 0;
+            const removedSids = [];
             Object.keys(byCol).forEach(colId => {
                 const arr = db[colId];
                 // Se comprueba que cada foto sigue en su sitio (por si algo cambió mientras el aviso estaba abierto).
                 const valid = byCol[colId].filter(d => arr[d.removeIndex] && arr[d.removeIndex].src === d.removeSrc && arr[d.keepIndex] && arr[d.keepIndex].src === d.keepSrc);
                 valid.forEach(d => fill(arr[d.keepIndex], arr[d.removeIndex]));
-                [...new Set(valid.map(d => d.removeIndex))].sort((a, b) => b - a).forEach(i => { arr.splice(i, 1); removed++; });
+                [...new Set(valid.map(d => d.removeIndex))].sort((a, b) => b - a).forEach(i => { if (arr[i] && arr[i]._sid) removedSids.push(arr[i]._sid); arr.splice(i, 1); removed++; });
             });
             selectedItems.clear(); updateActionBar();
             closeDuplicatesFinder();
+            // Borrado pedido por el usuario: sin el aviso de "borrado masivo" de la sincronización.
+            zsMarkImportApproved();
+            zsSendRemovedDupes(removedSids);
             await saveDB();
-            openConfirmNotice(`✅ Se han borrado ${removed} foto${removed === 1 ? '' : 's'} repetida${removed === 1 ? '' : 's'}. Se ha descargado una copia de seguridad de antes del borrado.`, () => {}, null, { confirmLabel: 'ENTENDIDO' });
-        };
+            openConfirmNotice(`✅ Se han borrado ${removed} foto${removed === 1 ? '' : 's'} repetida${removed === 1 ? '' : 's'}. ${downloaded ? 'Se ha descargado una copia de seguridad de antes del borrado.' : 'Se ha guardado una copia de antes del borrado dentro del navegador.'}`, () => {}, null, { confirmLabel: 'ENTENDIDO' });
+        }
 
         // --- COMPARAR PRODUCTOS (Wishlist): las fotos seleccionadas lado a lado, con zoom/arrastre sincronizado ---
         let compareKeys = [], compareZoom = [];
@@ -7684,6 +7698,35 @@
             clearTimeout(zsTouchTimer);
             zsTouchTimer = setTimeout(() => zsRun(zsDiffInner), 1500);
         }
+        // Repetidos borrados con "Quitar repetidos": se recuerdan para que la unión con la nube (mientras la
+        // sincronización no haya terminado) no los vuelva a traer. Se olvidan al restaurar una copia de seguridad.
+        const ZS_REMOVED_DUPES_KEY = 'zs_wishlist_removed_dupes_v1';
+        function zsRemovedDupes() { try { return new Set(JSON.parse(localStorage.getItem(ZS_REMOVED_DUPES_KEY) || '[]')); } catch (e) { return new Set(); } }
+        function zsAddRemovedDupes(keys) {
+            const all = zsRemovedDupes(); keys.forEach(k => all.add(k));
+            try { localStorage.setItem(ZS_REMOVED_DUPES_KEY, JSON.stringify([...all])); } catch (e) {}
+        }
+        function zsClearRemovedDupes() { try { localStorage.removeItem(ZS_REMOVED_DUPES_KEY); } catch (e) {} }
+        // Borra de verdad en la nube los repetidos quitados aquí (se sube cuando la sincronización pueda).
+        function zsSendRemovedDupes(sids) {
+            const keys = sids.filter(Boolean).map(sid => 'wl_item/' + zsId(sid));
+            if (!keys.length) return;
+            zsAddRemovedDupes(keys);
+            if (!window.ZSync || !ZSync.user) return;
+            keys.forEach(key => {
+                const [c, id] = zsSplitKey(key);
+                try { ZSync.del(c, id); } catch (e) {}
+                if (zsSnapshot) delete zsSnapshot[key];
+            });
+            if (zsSnapshot) zsSaveSnapshot().catch(() => {});
+            // Si alguno estaba "por decidir", se decide: gana el borrado de este dispositivo.
+            try {
+                const pend = new Set(keys.map(k => { const [c, id] = zsSplitKey(k); return c + '\u0000' + id; }));
+                (ZSync.conflicts() || []).forEach(cf => {
+                    if (pend.has(cf.collection + '\u0000' + cf.id)) ZSync.resolveConflict(cf.collection, cf.id, 'local').catch(() => {});
+                });
+            } catch (e) {}
+        }
         function zsMarkImportApproved() { try { localStorage.setItem('zs_wishlist_import_ok', String(Date.now())); } catch (e) {} }
         function zsImportApproved() { const t = +(localStorage.getItem('zs_wishlist_import_ok') || 0); return Date.now() - t < 30 * 60 * 1000; }
         // Ids de registro solo con caracteres seguros para los filtros de Supabase.
@@ -8047,6 +8090,13 @@
                     if (ch.deleted || ch.data == null) { delete candidate[key]; remoteDeleted.add(key); }
                     else candidate[key] = JSON.stringify(ch.data);
                 }
+                const removedDupes = zsRemovedDupes();
+                removedDupes.forEach(key => { if (key in candidate) { delete candidate[key]; remoteDeleted.add(key); } });
+                // Si la nube aún tiene alguno de esos repetidos, se vuelve a pedir que se borre allí.
+                changes.forEach(ch => {
+                    const key = ch.collection + '/' + ch.id;
+                    if (removedDupes.has(key) && !ch.deleted && ch.data != null && window.ZSync && ZSync.user) { try { ZSync.del(ch.collection, ch.id); } catch (e) {} }
+                });
                 const need = new Set();
                 Object.values(candidate).forEach(j => zsRefs(JSON.parse(j), need));
                 await zsDownload([...need].filter(p => !zsPathToSrc.has(p)));
