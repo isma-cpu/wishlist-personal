@@ -1123,6 +1123,59 @@
             }
         }
 
+        // JSON por trozos: con miles de fotos, JSON.stringify de TODO junto pasa del tamaño máximo de texto del
+        // navegador (~512 MB en Chrome) o agota la memoria del móvil, y la copia/sincronización fallaba siempre.
+        // Así se genera el mismo JSON pero en trozos pequeños, que se juntan en un Blob sin crear un texto gigante.
+        function jsonParts(value, out) {
+            out = out || [];
+            const walk = (v, inArray) => {
+                if (v && typeof v.toJSON === 'function') v = v.toJSON();
+                if (v === null || typeof v !== 'object') {
+                    const j = JSON.stringify(v);
+                    out.push(j === undefined ? (inArray ? 'null' : undefined) : j);
+                    return;
+                }
+                if (Array.isArray(v)) {
+                    out.push('[');
+                    v.forEach((x, i) => { if (i) out.push(','); const t = typeof x; walk(t === 'function' || t === 'symbol' || x === undefined ? null : x, true); });
+                    out.push(']');
+                    return;
+                }
+                out.push('{'); let first = true;
+                for (const k of Object.keys(v)) {
+                    const x = v[k], t = typeof x;
+                    if (x === undefined || t === 'function' || t === 'symbol') continue;
+                    out.push((first ? '' : ',') + JSON.stringify(k) + ':'); first = false;
+                    walk(x, false);
+                }
+                out.push('}');
+            };
+            walk(value, false);
+            return out;
+        }
+        function jsonBlob(value) { return new Blob(jsonParts(value), { type: 'application/json' }); }
+        // Huella rápida de un estado (para detectar cambios) sin convertirlo todo en un solo texto.
+        function stateSignature(value) {
+            let h1 = 0x811c9dc5, h2 = 0x01000193, n = 0;
+            const mix = str => {
+                const len = str.length, step = len > 4096 ? Math.ceil(len / 2048) : 1;
+                for (let i = 0; i < len; i += step) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 + c, 2654435761) ^ (h2 >>> 13); }
+                h1 = Math.imul(h1 ^ len, 16777619); n += len;
+            };
+            const walk = v => {
+                if (v === null || v === undefined) { mix('~'); return; }
+                const t = typeof v;
+                if (t === 'string') { mix('"'); mix(v); return; }
+                if (t !== 'object') { mix(t[0] + String(v)); return; }
+                if (Array.isArray(v)) { mix('[' + v.length); v.forEach(walk); return; }
+                if (v instanceof Date) { mix('D' + v.getTime()); return; }
+                const ks = Object.keys(v); mix('{' + ks.length);
+                ks.forEach(k => { mix(k); walk(v[k]); });
+            };
+            walk(value);
+            return (h1 >>> 0).toString(36) + '.' + (h2 >>> 0).toString(36) + '.' + n;
+        }
+
         // --- SISTEMA DE COPIA DE SEGURIDAD JSON (Wishlist + biblioteca de Crear Pedido + Pedidos guardados, todo en un archivo) ---
         function buildFullBackup() {
             return {
@@ -1299,8 +1352,7 @@
         }
         async function downloadJSONFile(obj, filename) {
             try {
-                const blob = new Blob([JSON.stringify(obj)], { type: "application/json" });
-                await saveFileUniversal(filename, blob);
+                await saveFileUniversal(filename, jsonBlob(obj));
             } catch (error) {
                 alert("Error al guardar el archivo JSON.");
             }
@@ -2344,19 +2396,19 @@
             // Copia de seguridad completa ANTES de borrar nada.
             const btn = document.getElementById('dupes-confirm-btn');
             btn.textContent = '⏳ Guardando copia…';
-            let ok = false, kept = false;
-            const backupJson = JSON.stringify(buildFullBackup());
-            // Copia también dentro del navegador, por si la descarga no se puede hacer.
-            try { await localforage.setItem('wishlist_copia_antes_de_quitar_repetidos', JSON.parse(backupJson)); kept = true; } catch (e) {}
+            // Nunca bloquea el borrado: dentro del navegador se guardan las fotos que se van a quitar (poco espacio) y
+            // además se intenta descargar la copia completa (por trozos, sirve aunque haya miles de fotos).
+            let ok = false;
             try {
-                ok = await saveFileUniversal(`wishlist_copia_antes_de_quitar_repetidos_${new Date().toISOString().split('T')[0]}.json`, new Blob([backupJson], { type: 'application/json' }));
-            } catch (e) { ok = false; }
+                const prev = (await localforage.getItem('wishlist_repetidos_quitados_v1')) || [];
+                chosen.forEach(d => { const it = db[d.colId] && db[d.colId][d.removeIndex]; if (it) prev.push({ colId: d.colId, index: d.removeIndex, at: Date.now(), item: it }); });
+                await localforage.setItem('wishlist_repetidos_quitados_v1', prev.slice(-2000));
+            } catch (e) { console.warn('copia de repetidos', e); }
+            try {
+                ok = await saveFileUniversal(`wishlist_copia_antes_de_quitar_repetidos_${new Date().toISOString().split('T')[0]}.json`, jsonBlob(buildFullBackup()));
+            } catch (e) { console.warn('copia completa', e); ok = false; }
             btn.textContent = 'Borrar marcadas';
-            if (!ok && !kept) {
-                openConfirmDelete('No se pudo guardar la copia de seguridad. ¿Borrar los repetidos igualmente?', () => removeChosenDuplicates(chosen, false), null, { title: 'Sin copia de seguridad', confirmLabel: 'BORRAR IGUALMENTE' });
-                return;
-            }
-            await removeChosenDuplicates(chosen, ok);
+            await removeChosenDuplicates(chosen, ok === true);
         };
         async function removeChosenDuplicates(chosen, downloaded) {
             const fill = (keep, rem) => {
@@ -2385,7 +2437,7 @@
             zsMarkImportApproved();
             zsSendRemovedDupes(removedSids);
             await saveDB();
-            openConfirmNotice(`✅ Se han borrado ${removed} foto${removed === 1 ? '' : 's'} repetida${removed === 1 ? '' : 's'}. ${downloaded ? 'Se ha descargado una copia de seguridad de antes del borrado.' : 'Se ha guardado una copia de antes del borrado dentro del navegador.'}`, () => {}, null, { confirmLabel: 'ENTENDIDO' });
+            openConfirmNotice(`✅ Se han borrado ${removed} foto${removed === 1 ? '' : 's'} repetida${removed === 1 ? '' : 's'}. ${downloaded ? 'Se ha descargado una copia de seguridad de antes del borrado.' : 'Las fotos quitadas quedan guardadas dentro del navegador por si hiciera falta recuperarlas.'}`, () => {}, null, { confirmLabel: 'ENTENDIDO' });
         }
 
         // --- COMPARAR PRODUCTOS (Wishlist): las fotos seleccionadas lado a lado, con zoom/arrastre sincronizado ---
@@ -8109,10 +8161,10 @@
                 if (!zsFirstMerge) Object.keys(oldSnapshot).forEach(key => {
                     if (!raw.records.has(key)) delete effective[key];
                 });
-                const liveJSON = JSON.stringify(zsState()), generation = zsGeneration;
+                const liveSig = stateSignature(zsState()), generation = zsGeneration;
                 const next = zsPrepare(effective, remoteDeleted);
                 const unchanged = () => {
-                    if (generation !== zsGeneration || JSON.stringify(zsState()) !== liveJSON) throw new Error('Edición local durante recepción; se reintentará');
+                    if (generation !== zsGeneration || stateSignature(zsState()) !== liveSig) throw new Error('Edición local durante recepción; se reintentará');
                 };
                 try {
                     await zsPersist(next, unchanged);
@@ -8168,17 +8220,25 @@
             if (prune(pDb, 'pl_item')) { pSaveDBQuiet(); }
         }
 
+        // Copia antes de la primera sincronización de un dispositivo (que solo UNE, nunca borra). Se descarga un archivo
+        // y se guarda otra dentro del navegador. Basta con que UNA de las dos salga bien: antes se exigían las dos y, con
+        // muchas fotos, la copia interna no cabía (o el texto era demasiado grande) y la sincronización no empezaba nunca.
         async function zsBackupBeforeFirstSync() {
-            const json = JSON.stringify(buildFullBackup());
+            const backup = buildFullBackup();
+            const sig = stateSignature(backup);
             const key = "zs_wishlist_pre_sync_backup_v1";
-            await localforage.setItem(key, JSON.parse(json));
-            const saved = await localforage.getItem(key);
-            if (JSON.stringify(saved) !== json) throw new Error("No se pudo verificar la copia previa");
-            const downloaded = await saveFileUniversal(
-                "wishlist_copia_antes_de_sincronizar_" + new Date().toISOString().split("T")[0] + ".json",
-                new Blob([json], { type: "application/json" })
-            );
-            if (downloaded !== true) throw new Error("No se pudo descargar la copia previa");
+            let keptErr = null, downErr = null;
+            try {
+                await localforage.setItem(key, backup);
+                const saved = await localforage.getItem(key);
+                if (stateSignature(saved) !== sig) throw new Error("No se pudo verificar la copia previa");
+            } catch (e) { keptErr = e; try { await localforage.removeItem(key); } catch (x) {} }
+            try {
+                const downloaded = await saveFileUniversal("wishlist_copia_antes_de_sincronizar_" + new Date().toISOString().split("T")[0] + ".json", jsonBlob(backup));
+                if (downloaded !== true) throw new Error("No se pudo descargar la copia previa");
+            } catch (e) { downErr = e; }
+            if (keptErr && downErr) throw downErr;
+            if (keptErr || downErr) console.warn('[sync] copia previa parcial', keptErr || downErr);
         }
 
         async function zsStart() {

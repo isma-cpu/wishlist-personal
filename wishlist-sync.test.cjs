@@ -4,12 +4,14 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const source=fs.readFileSync(process.env.WISHLIST_SYNC_SOURCE || 'backups/index_sincronizacion_pendiente.html','utf8');
 const adapter=source.slice(source.indexOf('        var zsSnapshot'),source.indexOf('        window.onload = async function()'));
+// Utilidades de JSON por trozos (definidas antes en el archivo; las usa la sincronización).
+const helpers=source.includes('function jsonParts(')?source.slice(source.indexOf('        function jsonParts('),source.indexOf('        // --- SISTEMA DE COPIA DE SEGURIDAD JSON')):'';
 function setup(){
  const disk=new Map(); let fail=false,hook=null; const sent=[];
- const c={console:{error(){}},TextEncoder,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},setInterval(){},Map,Set,Promise,Error,JSON,Date,Math};
+ const c={console:{error(){},warn(){}},TextEncoder,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},setInterval(){},Map,Set,Promise,Error,JSON,Date,Math};
  Object.assign(c,{db:{a:[{_sid:'i',src:'old',timestamp:1}]},pDb:{},pTeamCrests:{},structure:[{groupId:'g',collections:[{id:'a',name:'A'}]}],pStructure:[],pOrders:{sheets:[{id:'s',name:'S',rows:[{id:'r',name:'old'}]}],activeSheetId:'s'},pedidosArchivo:[],pedidosClientes:['C'],pedidosProveedores:['P'],pedidoVersionOptions:['FAN'],pedidoVersionEn:{},savedAddresses:[{id:'ad',label:'Casa'}],pedidosPreciosClientes:{C:{fan:10}},localStorage:{getItem(){return null},setItem(){},removeItem(){}},localforage:{async setItem(k,v){if(hook){const h=hook;hook=null;h()} if(fail){fail=false;throw Error('disk')}disk.set(k,JSON.parse(JSON.stringify(v)))},async getItem(k){return disk.get(k)}},ZSync:{user:{id:'u'},put(c,id,d){sent.push([c,id,d])},del(c,id){sent.push([c,id,null])}}});c.window=c;
  for(const n of ['init','pInit','renderOrderSheetsBar','renderOrderTable','renderClientesChips','renderProveedoresChips','renderPedidosTab','renderMorosos','saveDBQuiet','pSaveDBQuiet','savePedidosArchivo','updateAll'])c[n]=()=>{};
- vm.createContext(c);vm.runInContext(adapter,c);c.zsReady=true;c.zsSnapshotUser='u';c.zsSnapshot=Object.fromEntries([...c.zsBuildRecords().records].map(([k,r])=>[k,r.json]));
+ c.Blob=Blob;vm.createContext(c);vm.runInContext(helpers+adapter,c);c.zsReady=true;c.zsSnapshotUser='u';c.zsSnapshot=Object.fromEntries([...c.zsBuildRecords().records].map(([k,r])=>[k,r.json]));
  c.zsDownload=async()=>{};c.zsEnsurePaths=async()=>{};
  return {c,disk,sent,fail(){fail=true},hook(fn){hook=fn}};
 }
@@ -26,12 +28,14 @@ test("copia previa verificable y descarga completas",async()=>{
  c.saveFileUniversal=async(name,blob)=>{downloaded=JSON.parse(await blob.text());return true};
  await c.zsBackupBeforeFirstSync();assert.equal(downloaded.biblioteca.pTeamCrests.a,"crest");assert.equal(disk.get("zs_wishlist_pre_sync_backup_v1").pedidos.savedAddresses[0].label,"Casa");
 });
-test("copia previa aborta ante escritura, verificacion o descarga fallida",async()=>{
+test("copia previa: basta con una de las dos copias; aborta solo si fallan ambas",async()=>{
  const {c,fail}=setup();c.Blob=Blob;c.buildFullBackup=()=>({a:1});c.saveFileUniversal=async()=>true;
- fail();await assert.rejects(c.zsBackupBeforeFirstSync(),/disk/);
- const get=c.localforage.getItem;c.localforage.getItem=async()=>({a:2});await assert.rejects(c.zsBackupBeforeFirstSync(),/verificar/);c.localforage.getItem=get;
- c.saveFileUniversal=async()=>false;await assert.rejects(c.zsBackupBeforeFirstSync(),/descargar/);
- c.saveFileUniversal=async()=>{throw Error("download")};await assert.rejects(c.zsBackupBeforeFirstSync(),/download/);
+ fail();await c.zsBackupBeforeFirstSync(); // falla la interna, vale la descarga
+ const get=c.localforage.getItem;c.localforage.getItem=async()=>({a:2});await c.zsBackupBeforeFirstSync();c.localforage.getItem=get; // no verifica, vale la descarga
+ c.saveFileUniversal=async()=>false;await c.zsBackupBeforeFirstSync(); // falla la descarga, vale la interna
+ c.localforage.removeItem=async()=>{};
+ fail();await assert.rejects(c.zsBackupBeforeFirstSync(),/descargar/);
+ c.saveFileUniversal=async()=>{throw Error("download")};fail();await assert.rejects(c.zsBackupBeforeFirstSync(),/download/);
 });
 test('primera sincronización no duplica fotos que ya están en la nube',()=>{const {c}=setup();
  c.db.a=[{_sid:'i',src:'old',timestamp:1},{_sid:'loc',src:'same',timestamp:2},{_sid:'own',src:'mine',timestamp:3},{_sid:'other',src:'same2',timestamp:4}];
