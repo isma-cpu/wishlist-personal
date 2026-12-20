@@ -870,6 +870,7 @@
 
         let db = {};
         let currentView = 'home';
+        const FAVORITOS_VIEW = 'favoritos-auto';
         let selectedItems = new Set();
         
         let editContext = { action: null, targetId: null, extraId: null };
@@ -1410,6 +1411,25 @@
         }, true);
 
         // --- PASTE GLOBAL ---
+        // Subcolección elegida para pegar: la última en la que se ha hecho clic (se marca con un borde verde).
+        // Un clic en otra parte de la colección (p. ej. "Sin clasificar") vuelve a pegar en la colección principal.
+        let wlPasteSub = null;
+        function setWlPasteSub(id) {
+            if (wlPasteSub === id) return;
+            const old = wlPasteSub && document.getElementById('subsec-' + wlPasteSub);
+            if (old) { old.style.outline = ''; old.style.outlineOffset = ''; old.removeAttribute('data-paste-here'); }
+            wlPasteSub = id;
+            const el = id && document.getElementById('subsec-' + id);
+            if (el) { el.style.outline = '2px solid #39FF14'; el.style.outlineOffset = '3px'; el.setAttribute('data-paste-here', '1'); }
+        }
+        document.addEventListener('mousedown', e => {
+            const wl = document.getElementById('view-wishlist');
+            if (!wl || wl.classList.contains('hidden') || !wl.contains(e.target)) return;
+            if (e.target.closest('[data-zsync], .fixed')) return; // popups y ventanas: no cambian la elección
+            const sub = e.target.closest('[id^="subsec-"]');
+            if (sub) setWlPasteSub(sub.id.slice(7));
+            else if (e.target.closest('.collection-section') || e.target.closest('#sidebar-nav')) setWlPasteSub(null);
+        }, true);
         document.addEventListener('paste', e => {
             if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
@@ -1543,7 +1563,14 @@
                 alert("Debes entrar a una colección (ej: Shorts, Camisetas...) para poder pegar una imagen.");
                 return;
             }
-            const pasteTarget = currentView;
+            if (currentView === FAVORITOS_VIEW) {
+                openConfirmNotice('⭐ Favoritos se llena solo con las fotos marcadas con la estrella. Entra en una colección para pegar la foto.', () => {}, null, { confirmLabel: 'ENTENDIDO' });
+                return;
+            }
+            // Si antes se ha hecho clic en una subcolección de esta colección, la foto va a esa subcolección.
+            const subEl = wlPasteSub && document.getElementById('subsec-' + wlPasteSub);
+            const subOk = subEl && document.getElementById('sec-' + currentView)?.contains(subEl) && Array.isArray(db[wlPasteSub]);
+            const pasteTarget = subOk ? wlPasteSub : currentView;
             const items = (e.clipboardData || e.originalEvent.clipboardData).items;
             let foundImage = false;
             for (let index in items) {
@@ -1552,7 +1579,10 @@
                     foundImage = true;
                 }
             }
-            if(foundImage) {
+            if (foundImage && subOk) {
+                subEl.style.outlineWidth = '4px';
+                setTimeout(() => { subEl.style.outlineWidth = '2px'; }, 500);
+            } else if(foundImage) {
                 const header = document.querySelector(`#sec-${currentView} h2`);
                 if(header) {
                     header.classList.add('text-[#39FF14]');
@@ -2643,6 +2673,7 @@
                 const targetSection = document.getElementById('sec-' + viewId);
                 if (targetSection) targetSection.classList.remove('hidden');
                 renderDirtyGridsOfSection(viewId);
+                if (viewId === FAVORITOS_VIEW) updateAll();
                 
                 const activeLink = document.getElementById('link-' + viewId);
                 if (activeLink) {
@@ -3237,6 +3268,28 @@
             
             sidebarNav.innerHTML = ''; mainContent.innerHTML = '';
 
+            // ⭐ FAVORITOS: colección automática con las fotos marcadas con la estrella en cualquier colección.
+            // No son copias: cada tarjeta es la foto original (quitar la estrella, editar o borrar actúa sobre ella).
+            const favMenu = document.createElement('div');
+            favMenu.className = "neon-card-green rounded-2xl p-3";
+            favMenu.innerHTML = `<a href="#" id="link-${FAVORITOS_VIEW}" onclick="event.preventDefault(); showView('${FAVORITOS_VIEW}')" class="sidebar-link flex items-center justify-between gap-2 px-3 py-2 rounded-full text-sm font-bold text-zinc-400 hover:bg-zinc-900 hover:text-[#39FF14] transition-all">
+                    <span class="flex items-center gap-2"><span>⭐</span><span>Favoritos</span></span>
+                    <span id="badge-${FAVORITOS_VIEW}" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-900 text-yellow-400 font-bold">0</span>
+                </a>`;
+            sidebarNav.appendChild(favMenu);
+            const favSection = document.createElement('section');
+            favSection.id = `sec-${FAVORITOS_VIEW}`;
+            favSection.className = "collection-section hidden p-4 -m-4";
+            favSection.innerHTML = `
+                <div class="flex items-center gap-4 mb-2 border-b border-zinc-800 pb-4">
+                    <span class="text-2xl">⭐</span>
+                    <h2 class="text-3xl font-black text-white tracking-wide uppercase pointer-events-none">Favoritos</h2>
+                    <span class="text-sm text-zinc-500 ml-auto pointer-events-none" id="count-${FAVORITOS_VIEW}">0 u.</span>
+                </div>
+                <p class="text-xs text-zinc-500 mb-6">Se llena solo con las fotos que marques con ⭐ en cualquier colección. Quita la estrella para sacarla de aquí (la foto sigue en su colección).</p>
+                <div id="fav-content" class="space-y-8"></div>`;
+            mainContent.appendChild(favSection);
+
             structure.forEach((group, gi) => {
                 group.collections.forEach(col => {
                     if (!db[col.id]) db[col.id] = [];
@@ -3381,6 +3434,8 @@
                 (col.subCols || []).forEach(sub => setupSubDropzone(sub.id));
             }); });
             updateAll(); showView(currentView);
+            // Se ha redibujado todo: volver a marcar la subcolección elegida para pegar (si sigue existiendo).
+            if (wlPasteSub) { const id = wlPasteSub; wlPasteSub = null; if (document.getElementById('subsec-' + id)) setWlPasteSub(id); }
         }
 
         // Dropzone para cada subcolección (columna dentro de Sakura Kits)
@@ -3641,6 +3696,30 @@
                 });
             });
             renderRecents(allImages);
+            renderFavorites(allImages);
+        }
+
+        function renderFavorites(allImages) {
+            const favs = allImages.filter(it => it.fav);
+            const badge = document.getElementById(`badge-${FAVORITOS_VIEW}`);
+            if (badge) badge.innerText = favs.length;
+            const count = document.getElementById(`count-${FAVORITOS_VIEW}`);
+            if (count) count.innerText = `${favs.length} u.`;
+            const box = document.getElementById('fav-content');
+            if (!box) return;
+            if (currentView !== FAVORITOS_VIEW) { box.innerHTML = ''; return; }
+            box.innerHTML = '';
+            if (!favs.length) { box.innerHTML = '<p class="text-zinc-500 text-sm">Aún no tienes favoritos. Pulsa la ⭐ de la esquina de una foto para añadirla aquí.</p>'; return; }
+            const byCol = new Map();
+            favs.forEach(it => { if (!byCol.has(it.colId)) byCol.set(it.colId, []); byCol.get(it.colId).push(it); });
+            byCol.forEach((items, colId) => {
+                const sec = document.createElement('div');
+                sec.innerHTML = `<div class="text-[11px] uppercase tracking-widest text-zinc-400 mb-3 font-bold">${escapeHtml(wishlistColName(colId) || colId)} <span class="text-zinc-600">(${items.length})</span></div>
+                    <div class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-3"></div>`;
+                const grid = sec.lastElementChild;
+                items.forEach(it => grid.appendChild(createImageCard(it, it.colId, it.index, true)));
+                box.appendChild(sec);
+            });
         }
 
         function createImageCard(item, colId, index, isRecentView) {
