@@ -388,6 +388,64 @@
     <!-- Menú "⋯" (renombrar/mover/eliminar) de UNA opción del desplegable de Versión, fixed y por encima del propio desplegable -->
     <div id="version-option-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[310] flex flex-col min-w-[10rem] py-1 overflow-hidden"></div>
 
+
+    <!-- PROBADOR DE DISEÑOS (Camisetas de cantantes): recortar el diseño frontal/trasero y probarlo sobre otras camisetas -->
+    <div id="try-modal" class="fixed inset-0 bg-black hidden z-[240] flex-col">
+        <div class="flex items-center gap-3 px-4 py-3 border-b border-zinc-800">
+            <span class="text-xl">🎨</span>
+            <h3 class="text-base md:text-lg font-black tracking-wider text-pink-400 uppercase whitespace-nowrap">Probador de diseños</h3>
+            <span class="text-[11px] text-zinc-500 hidden md:inline">Recorta el dibujo de una camiseta y mira cómo queda en otras de otro color</span>
+            <button onclick="closeTryOn()" class="ml-auto shrink-0 whitespace-nowrap px-4 py-1.5 bg-pink-400 text-black text-xs font-black uppercase rounded-full hover:bg-pink-300 cursor-pointer">Cerrar ✕</button>
+        </div>
+        <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+            <!-- 1) diseño -->
+            <div class="lg:w-[420px] shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 space-y-3 lg:overflow-y-auto">
+                <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold">1 · Camiseta con el diseño</div>
+                <div id="try-src-list" class="flex gap-2 overflow-x-auto pb-2"></div>
+                <div class="relative bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden select-none">
+                    <canvas id="try-crop-canvas" class="block w-full cursor-crosshair touch-none"></canvas>
+                    <div id="try-crop-empty" class="absolute inset-0 flex items-center justify-center text-zinc-600 text-sm p-6 text-center pointer-events-none">Elige arriba una camiseta y arrastra sobre el dibujo para recortarlo</div>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="tryUseCrop('front')" class="flex-1 px-3 py-2 bg-pink-400/15 border border-pink-400/60 text-pink-300 text-xs font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">✂️ Usar como frontal</button>
+                    <button onclick="tryUseCrop('back')" class="flex-1 px-3 py-2 bg-pink-400/15 border border-pink-400/60 text-pink-300 text-xs font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">✂️ Usar como trasero</button>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div><div class="text-[10px] uppercase text-zinc-500 mb-1">Frontal</div><div id="try-design-front" class="aspect-square rounded-xl border border-zinc-800 bg-[repeating-conic-gradient(#222_0_25%,#111_0_50%)] bg-[length:16px_16px] flex items-center justify-center overflow-hidden"></div></div>
+                    <div><div class="text-[10px] uppercase text-zinc-500 mb-1">Trasero</div><div id="try-design-back" class="aspect-square rounded-xl border border-zinc-800 bg-[repeating-conic-gradient(#222_0_25%,#111_0_50%)] bg-[length:16px_16px] flex items-center justify-center overflow-hidden"></div></div>
+                </div>
+                <div class="space-y-2 border-t border-zinc-800 pt-3">
+                    <label class="flex items-center gap-2 text-xs text-zinc-300"><input id="try-rmbg" type="checkbox" checked onchange="tryRefresh()" class="accent-pink-400"> Quitar el color de fondo de la camiseta</label>
+                    <div class="flex items-center gap-2 text-[11px] text-zinc-400">Cuánto quitar <input id="try-tol" type="range" min="5" max="120" value="40" oninput="tryRefresh()" class="flex-1 accent-pink-400"></div>
+                    <div class="flex items-center gap-2 text-[11px] text-zinc-400">Color de fondo
+                        <span id="try-bg-swatch" class="w-5 h-5 rounded-full border border-zinc-600"></span>
+                        <span class="text-zinc-600">(automático; o pulsa sobre el diseño de arriba para elegirlo)</span></div>
+                    <div class="flex items-center gap-2 text-[11px] text-zinc-400">Fusión con la tela
+                        <select id="try-blend" onchange="tryRefresh()" class="flex-1 bg-zinc-900 text-white rounded-full px-2 py-1 border border-zinc-700">
+                            <option value="source-over">Normal</option>
+                            <option value="multiply">Adaptar a la tela (camisetas claras)</option>
+                            <option value="screen">Adaptar a la tela (camisetas oscuras)</option>
+                            <option value="hard-light">Estampado intenso</option>
+                        </select></div>
+                    <div class="flex items-center gap-2 text-[11px] text-zinc-400">Opacidad <input id="try-opacity" type="range" min="30" max="100" value="100" oninput="tryRefresh()" class="flex-1 accent-pink-400"></div>
+                </div>
+            </div>
+            <!-- 2) camisetas donde probarlo -->
+            <div class="flex-1 min-w-0 p-4 flex flex-col gap-3 lg:overflow-y-auto">
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold mr-2">2 · Pruébalo en otras camisetas</div>
+                    <div class="flex rounded-full border border-zinc-700 overflow-hidden text-xs font-bold">
+                        <button id="try-side-front" onclick="trySetSide('front')" class="px-3 py-1.5">Frontal</button>
+                        <button id="try-side-back" onclick="trySetSide('back')" class="px-3 py-1.5">Trasero</button>
+                    </div>
+                    <select id="try-col-select" onchange="tryRenderPicker()" class="bg-zinc-900 text-white text-xs rounded-full px-3 py-1.5 border border-zinc-700 max-w-[16rem]"></select>
+                    <span class="text-[10px] text-zinc-500">Arrastra el diseño para moverlo · rueda o el control para cambiar el tamaño</span>
+                </div>
+                <div id="try-picker" class="flex gap-2 overflow-x-auto pb-2 min-h-[5.5rem]"></div>
+                <div id="try-targets" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));"></div>
+            </div>
+        </div>
+    </div>
     <!-- PESTAÑA PROVEEDORES: fichas de contacto y precios (independiente de los proveedores de los pedidos) -->
     <div id="view-proveedores" class="hidden w-full pt-16 p-4 md:p-8 max-w-[90rem] mx-auto">
         <div class="flex flex-wrap items-center gap-3 mb-6 border-b border-zinc-800 pb-3 pt-4">
@@ -3604,8 +3662,11 @@
                         ? `<div class="text-[11px] uppercase tracking-widest text-zinc-500 mb-3 border-t border-zinc-800 pt-4">Sin clasificar</div>`
                         : '';
 
+                    const tryBtnHTML = (col.id === 'per-cantantes' || /cantante/i.test(col.name || ''))
+                        ? `<button onclick="openTryOn('${col.id}')" class="mb-5 ml-2 px-4 py-2 border border-pink-400/60 bg-pink-400/10 text-pink-300 text-xs font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black transition-all inline-flex items-center gap-2 cursor-pointer">🎨 Probador de diseños</button>` : '';
                     colSection.innerHTML = `
                         ${headerHTML}
+                        ${tryBtnHTML}
                         <button onclick="addSubCollection('${col.id}', event)" class="mb-5 px-4 py-2 border border-[#39FF14]/60 bg-[#39FF14]/10 text-[#39FF14] text-xs font-bold uppercase rounded-full hover:bg-[#39FF14] hover:text-black transition-all flex items-center gap-2 cursor-pointer">
                             ➕ Nueva subcolección
                         </button>
@@ -7313,6 +7374,212 @@
             pedidosPreciosClientes[cliente][key] = value;
             savePreciosClientes();
         };
+
+
+        // ================== PROBADOR DE DISEÑOS (Camisetas de cantantes) ==================
+        // Recorte del diseño frontal/trasero (se guarda en el propio producto: designFront/designBack, así se sincroniza
+        // y no hay que recortar otra vez) y prueba sobre camisetas de cualquier colección: quitar el color de fondo,
+        // mover/escalar sobre cada camiseta y fusionar con la tela (multiplicar/pantalla) para que coja pliegues y color.
+        const tryState = { colId: null, srcKey: null, srcUrl: null, img: null, rect: null, drag: null, bg: null, bgManual: false, side: 'front', targets: [], cache: {} };
+        const tryLoadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+        function tryItem(key) { if (!key) return null; const [c, i] = key.split('|'); return db[c] && db[c][+i] || null; }
+        window.openTryOn = function(colId) {
+            tryState.colId = colId; tryState.targets = []; tryState.cache = {};
+            const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+            document.body.style.overflow = 'hidden';
+            // productos de la colección (y sus subcolecciones) con todas sus imágenes
+            const col = structure.flatMap(g => g.collections).find(c => c.id === colId);
+            const ids = [colId, ...((col && col.subCols) || []).map(x => x.id)];
+            const list = document.getElementById('try-src-list');
+            const tiles = [];
+            ids.forEach(cid => (db[cid] || []).forEach((it, i) => {
+                [it.src, ...(it.related || [])].forEach((src, k) => tiles.push({ key: cid + '|' + i, src, k, has: !!(it.designFront || it.designBack) }));
+            }));
+            list.innerHTML = tiles.length ? tiles.map((t, n) => `<button data-try-src="${n}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 border-zinc-700 hover:border-pink-400" title="${t.k ? 'Imagen relacionada' : 'Imagen principal'}"><img src="${t.src}" class="w-full h-full object-cover pointer-events-none">${t.has && !t.k ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}</button>`).join('')
+                : '<p class="text-zinc-500 text-sm">Esta colección aún no tiene fotos.</p>';
+            list.querySelectorAll('[data-try-src]').forEach(b => b.onclick = () => { const t = tiles[+b.dataset.trySrc]; list.querySelectorAll('[data-try-src]').forEach(x => x.classList.replace('border-pink-400', 'border-zinc-700')); b.classList.replace('border-zinc-700', 'border-pink-400'); trySelectSource(t.key, t.src); });
+            // colecciones para elegir camisetas destino
+            const sel = document.getElementById('try-col-select');
+            const opts = [];
+            structure.forEach(g => g.collections.forEach(c => { opts.push([c.id, `${g.groupTitle} · ${c.name}`]); (c.subCols || []).forEach(x => opts.push([x.id, `${g.groupTitle} · ${c.name} › ${x.name}`])); }));
+            sel.innerHTML = opts.map(([id, n]) => `<option value="${id}">${escapeHtml(n)}</option>`).join('');
+            const firstOther = opts.find(([id]) => !ids.includes(id) && (db[id] || []).length);
+            if (firstOther) sel.value = firstOther[0];
+            trySetSide('front');
+            tryRenderPicker();
+            if (tiles.length) list.querySelector('[data-try-src]').click();
+            tryRenderDesigns(); tryRenderTargets();
+        };
+        window.closeTryOn = function() { const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
+        async function trySelectSource(key, src) {
+            tryState.srcKey = key; tryState.srcUrl = src; tryState.rect = null; tryState.bgManual = false;
+            tryState.img = await tryLoadImg(src);
+            document.getElementById('try-crop-empty').classList.add('hidden');
+            tryDrawCrop(); tryRenderDesigns(); tryRenderTargets();
+        }
+        function tryCropCanvasScale() { const c = document.getElementById('try-crop-canvas'); return c.width / c.getBoundingClientRect().width || 1; }
+        function tryDrawCrop() {
+            const c = document.getElementById('try-crop-canvas'), im = tryState.img; if (!im) return;
+            const maxW = 900, sc = Math.min(1, maxW / im.naturalWidth);
+            c.width = Math.round(im.naturalWidth * sc); c.height = Math.round(im.naturalHeight * sc);
+            const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+            const r = tryState.rect;
+            if (r && r.w > 2 && r.h > 2) {
+                g.fillStyle = 'rgba(0,0,0,0.55)';
+                g.fillRect(0, 0, c.width, r.y); g.fillRect(0, r.y + r.h, c.width, c.height - r.y - r.h); g.fillRect(0, r.y, r.x, r.h); g.fillRect(r.x + r.w, r.y, c.width - r.x - r.w, r.h);
+                g.strokeStyle = '#f472b6'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(r.x, r.y, r.w, r.h); g.setLineDash([]);
+            }
+        }
+        (function wireTryCrop() {
+            const c = document.getElementById('try-crop-canvas'); if (!c) return;
+            const pt = e => { const b = c.getBoundingClientRect(), k = c.width / b.width; return { x: (e.clientX - b.left) * k, y: (e.clientY - b.top) * k }; };
+            c.addEventListener('pointerdown', e => { if (!tryState.img) return; c.setPointerCapture(e.pointerId); const p = pt(e); tryState.drag = { x0: p.x, y0: p.y, moved: false }; });
+            c.addEventListener('pointermove', e => {
+                const d = tryState.drag; if (!d) return; const p = pt(e);
+                if (Math.abs(p.x - d.x0) + Math.abs(p.y - d.y0) > 4) d.moved = true;
+                tryState.rect = { x: Math.max(0, Math.min(d.x0, p.x)), y: Math.max(0, Math.min(d.y0, p.y)), w: Math.abs(p.x - d.x0), h: Math.abs(p.y - d.y0) };
+                tryDrawCrop();
+            });
+            c.addEventListener('pointerup', e => {
+                const d = tryState.drag; tryState.drag = null; if (!d) return;
+                if (!d.moved) { // clic: elegir el color de fondo a quitar
+                    const p = pt(e); const px = c.getContext('2d').getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data;
+                    tryState.bg = [px[0], px[1], px[2]]; tryState.bgManual = true; tryState.rect = tryState.rect && tryState.rect.w > 2 ? tryState.rect : null;
+                    tryRefresh();
+                }
+            });
+        })();
+        // Color de fondo automático: la media de los bordes del recorte.
+        function tryAutoBg(canvas) {
+            const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, d = g.getImageData(0, 0, w, h).data;
+            let r = 0, gg = 0, b = 0, n = 0;
+            const add = (x, y) => { const i = (y * w + x) * 4; r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; };
+            for (let x = 0; x < w; x += Math.max(1, w >> 6)) { add(x, 0); add(x, h - 1); }
+            for (let y = 0; y < h; y += Math.max(1, h >> 6)) { add(0, y); add(w - 1, y); }
+            return n ? [r / n, gg / n, b / n].map(Math.round) : [255, 255, 255];
+        }
+        window.tryUseCrop = async function(side) {
+            const im = tryState.img, r = tryState.rect, item = tryItem(tryState.srcKey);
+            if (!im || !item) return;
+            if (!r || r.w < 8 || r.h < 8) { openConfirmNotice('Primero arrastra sobre la foto para marcar el dibujo que quieres recortar.', () => {}, null, { confirmLabel: 'ENTENDIDO' }); return; }
+            const c = document.getElementById('try-crop-canvas'), k = im.naturalWidth / c.width;
+            const out = document.createElement('canvas'); out.width = Math.round(r.w * k); out.height = Math.round(r.h * k);
+            const mx = 900; if (out.width > mx || out.height > mx) { const f = mx / Math.max(out.width, out.height); out.width = Math.round(out.width * f); out.height = Math.round(out.height * f); }
+            out.getContext('2d').drawImage(im, r.x * k, r.y * k, r.w * k, r.h * k, 0, 0, out.width, out.height);
+            const url = out.toDataURL('image/png');
+            if (side === 'front') item.designFront = url; else item.designBack = url;
+            if (!tryState.bgManual) tryState.bg = tryAutoBg(out);
+            tryState.cache = {};
+            saveDBQuiet();
+            trySetSide(side);
+            tryRenderDesigns(); tryRenderTargets();
+        };
+        window.tryRemoveDesign = function(side) {
+            const item = tryItem(tryState.srcKey); if (!item) return;
+            if (side === 'front') delete item.designFront; else delete item.designBack;
+            tryState.cache = {}; saveDBQuiet(); tryRenderDesigns(); tryRenderTargets();
+        };
+        // Diseño procesado (fondo quitado) como canvas, con caché.
+        async function tryProcessed(side) {
+            const item = tryItem(tryState.srcKey); const url = item && (side === 'front' ? item.designFront : item.designBack);
+            if (!url) return null;
+            const rm = document.getElementById('try-rmbg').checked, tol = +document.getElementById('try-tol').value;
+            const im = await tryLoadImg(url);
+            const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+            const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+            if (!tryState.bg) tryState.bg = tryAutoBg(c);
+            const key = [side, url.length, rm, tol, tryState.bg.join(',')].join('|');
+            if (tryState.cache[key]) return tryState.cache[key];
+            if (rm) {
+                const id = g.getImageData(0, 0, c.width, c.height), d = id.data, [br, bg, bb] = tryState.bg, soft = tol * 0.6;
+                for (let i = 0; i < d.length; i += 4) {
+                    const dist = Math.sqrt((d[i] - br) ** 2 + (d[i + 1] - bg) ** 2 + (d[i + 2] - bb) ** 2);
+                    if (dist < tol) d[i + 3] = 0;
+                    else if (dist < tol + soft) d[i + 3] = Math.round(d[i + 3] * (dist - tol) / soft);
+                }
+                g.putImageData(id, 0, 0);
+            }
+            tryState.cache[key] = c;
+            return c;
+        }
+        async function tryRenderDesigns() {
+            const item = tryItem(tryState.srcKey);
+            const sw = document.getElementById('try-bg-swatch'); if (sw) sw.style.background = tryState.bg ? `rgb(${tryState.bg.join(',')})` : 'transparent';
+            for (const side of ['front', 'back']) {
+                const box = document.getElementById('try-design-' + side);
+                const has = item && (side === 'front' ? item.designFront : item.designBack);
+                if (!has) { box.innerHTML = '<span class="text-[10px] text-zinc-600 p-2 text-center">Sin recortar</span>'; continue; }
+                const c = await tryProcessed(side);
+                box.innerHTML = ''; c.className = 'max-w-full max-h-full object-contain'; c.style.width = '100%'; c.style.height = '100%'; c.style.objectFit = 'contain';
+                const wrap = document.createElement('div'); wrap.className = 'relative w-full h-full flex items-center justify-center';
+                const disp = document.createElement('canvas'); disp.width = c.width; disp.height = c.height; disp.getContext('2d').drawImage(c, 0, 0); disp.style.maxWidth = '100%'; disp.style.maxHeight = '100%';
+                wrap.appendChild(disp);
+                const x = document.createElement('button'); x.className = 'del-x-btn absolute top-1 right-1'; x.title = 'Quitar este recorte'; x.textContent = '✕'; x.onclick = () => tryRemoveDesign(side);
+                wrap.appendChild(x); box.appendChild(wrap);
+            }
+        }
+        window.tryRefresh = function() { tryState.cache = {}; tryRenderDesigns(); tryRenderTargets(); };
+        window.trySetSide = function(side) {
+            tryState.side = side;
+            ['front', 'back'].forEach(s => { const b = document.getElementById('try-side-' + s); if (!b) return; b.className = 'px-3 py-1.5 ' + (s === side ? 'bg-pink-400 text-black' : 'text-zinc-400 hover:text-white'); });
+            tryRenderTargets();
+        };
+        window.tryRenderPicker = function() {
+            const cid = document.getElementById('try-col-select').value, box = document.getElementById('try-picker');
+            const items = db[cid] || [];
+            box.innerHTML = items.length ? items.map((it, i) => { const on = tryState.targets.some(t => t.key === cid + '|' + i); return `<button data-try-pick="${i}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 ${on ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${on ? 'Quitar de la prueba' : 'Probar el diseño en esta camiseta'}"><img src="${it.src}" class="w-full h-full object-cover pointer-events-none">${on ? '<span class="absolute inset-0 bg-pink-400/30 flex items-center justify-center text-black font-black">✓</span>' : ''}</button>`; }).join('')
+                : '<p class="text-zinc-500 text-xs self-center">Esta colección no tiene fotos.</p>';
+            box.querySelectorAll('[data-try-pick]').forEach(b => b.onclick = () => {
+                const key = cid + '|' + b.dataset.tryPick, i = tryState.targets.findIndex(t => t.key === key);
+                if (i >= 0) tryState.targets.splice(i, 1); else tryState.targets.push({ key, src: db[cid][+b.dataset.tryPick].src, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.4, s: 0.45 } } });
+                tryRenderPicker(); tryRenderTargets();
+            });
+        };
+        async function tryDrawTarget(t, canvas) {
+            const im = t.img || (t.img = await tryLoadImg(t.src));
+            const mx = 700, sc = Math.min(1, mx / Math.max(im.naturalWidth, im.naturalHeight));
+            canvas.width = Math.round(im.naturalWidth * sc); canvas.height = Math.round(im.naturalHeight * sc);
+            const g = canvas.getContext('2d'); g.drawImage(im, 0, 0, canvas.width, canvas.height);
+            const d = await tryProcessed(tryState.side); if (!d) return;
+            const p = t.pos[tryState.side], w = canvas.width * p.s, h = w * d.height / d.width;
+            g.save();
+            g.globalAlpha = (+document.getElementById('try-opacity').value) / 100;
+            g.globalCompositeOperation = document.getElementById('try-blend').value;
+            g.drawImage(d, canvas.width * p.x - w / 2, canvas.height * p.y - h / 2, w, h);
+            g.restore();
+        }
+        async function tryRenderTargets() {
+            const box = document.getElementById('try-targets'); if (!box) return;
+            const item = tryItem(tryState.srcKey), has = item && (tryState.side === 'front' ? item.designFront : item.designBack);
+            if (!tryState.targets.length) { box.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${has ? 'Elige arriba camisetas de otras colecciones para ver cómo queda el diseño.' : 'Primero recorta el diseño ' + (tryState.side === 'front' ? 'frontal' : 'trasero') + ' a la izquierda y luego elige camisetas arriba.'}</p>`; return; }
+            box.innerHTML = '';
+            for (const t of tryState.targets) {
+                const card = document.createElement('div');
+                card.className = 'bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col';
+                card.innerHTML = `<canvas class="block w-full cursor-move touch-none"></canvas>
+                    <div class="flex items-center gap-2 px-2 py-1.5 border-t border-zinc-800">
+                        <span class="text-[10px] text-zinc-500">Tamaño</span><input type="range" min="8" max="95" class="flex-1 accent-pink-400">
+                        <button data-act="dl" class="text-xs text-zinc-400 hover:text-white" title="Descargar esta prueba">⬇️</button>
+                        <button data-act="rm" class="del-x-btn" title="Quitar de la prueba">✕</button>
+                    </div>`;
+                box.appendChild(card);
+                const cv = card.querySelector('canvas'), range = card.querySelector('input');
+                range.value = Math.round(t.pos[tryState.side].s * 100);
+                await tryDrawTarget(t, cv);
+                range.oninput = () => { t.pos[tryState.side].s = range.value / 100; tryDrawTarget(t, cv); };
+                cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[tryState.side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); tryDrawTarget(t, cv); }, { passive: false });
+                let drag = null;
+                cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+                cv.addEventListener('pointermove', e => {
+                    if (!drag) return; const b = cv.getBoundingClientRect(), p = t.pos[tryState.side];
+                    p.x = Math.max(0, Math.min(1, p.x + (e.clientX - drag.x) / b.width)); p.y = Math.max(0, Math.min(1, p.y + (e.clientY - drag.y) / b.height));
+                    drag = { x: e.clientX, y: e.clientY }; tryDrawTarget(t, cv);
+                });
+                cv.addEventListener('pointerup', () => { drag = null; });
+                card.querySelector('[data-act=rm]').onclick = () => { tryState.targets = tryState.targets.filter(x => x !== t); tryRenderPicker(); tryRenderTargets(); };
+                card.querySelector('[data-act=dl]').onclick = () => cv.toBlob(b => saveFileUniversal(`prueba_diseno_${tryState.side === 'front' ? 'frontal' : 'trasero'}_${Date.now()}.png`, b), 'image/png');
+            }
+        }
 
         // ============ PESTAÑA PROVEEDORES: fichas (contacto, PayPal, precios). Independiente de los proveedores de los pedidos. ============
         let proveedoresFichas = [];
