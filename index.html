@@ -107,6 +107,7 @@
         <button id="tab-btn-wishlist" onclick="switchTab('wishlist')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all bg-[#39FF14] text-black shadow-[0_0_15px_rgba(57,255,20,0.4)]">📋 Wishlist</button>
         <button id="tab-btn-pedido" onclick="switchTab('pedido')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all text-zinc-400 hover:text-white">📦 Crear Pedido</button>
         <button id="tab-btn-pedidos" onclick="switchTab('pedidos')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all text-zinc-400 hover:text-white">📑 Pedidos</button>
+        <button id="tab-btn-proveedores" onclick="switchTab('proveedores')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all text-zinc-400 hover:text-white">🏭 Proveedores</button>
     </div>
 
     <div id="image-modal" class="fixed inset-0 bg-black/95 hidden z-[100] flex items-start sm:items-center justify-center p-4 backdrop-blur-sm transition-opacity" onclick="closeModal()">
@@ -386,6 +387,48 @@
 
     <!-- Menú "⋯" (renombrar/mover/eliminar) de UNA opción del desplegable de Versión, fixed y por encima del propio desplegable -->
     <div id="version-option-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[310] flex flex-col min-w-[10rem] py-1 overflow-hidden"></div>
+
+    <!-- PESTAÑA PROVEEDORES: fichas de contacto y precios (independiente de los proveedores de los pedidos) -->
+    <div id="view-proveedores" class="hidden w-full pt-16 p-4 md:p-8 max-w-[90rem] mx-auto">
+        <div class="flex flex-wrap items-center gap-3 mb-6 border-b border-zinc-800 pb-3 pt-4">
+            <div class="w-3 h-3 rounded-full bg-violet-400 shadow-[0_0_8px_#a78bfa]"></div>
+            <h2 class="text-2xl font-black text-white tracking-wide uppercase">Proveedores</h2>
+            <span id="prov-count" class="text-sm text-zinc-500"></span>
+            <input id="prov-search" oninput="renderProveedoresFichas()" placeholder="🔎 Buscar…" class="ml-auto w-44 bg-zinc-900 text-white text-sm rounded-full px-3 py-1.5 border border-zinc-700 focus:outline-none focus:border-violet-400">
+            <button onclick="openProvEditor(null)" class="px-4 py-2 bg-violet-400 text-black text-xs font-black uppercase rounded-full hover:bg-violet-300 transition-colors cursor-pointer">➕ Nueva ficha</button>
+        </div>
+        <div id="prov-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start"></div>
+    </div>
+    <div id="prov-editor" class="fixed inset-0 bg-black/90 hidden z-[260] items-start sm:items-center justify-center p-4 backdrop-blur-md overflow-y-auto" onclick="if(event.target===this)closeProvEditor()">
+        <div class="bg-[#0a0a0a] border border-violet-400 rounded-2xl shadow-[0_0_30px_rgba(167,139,250,0.3)] w-full max-w-xl p-5 my-8">
+            <h3 id="prov-editor-title" class="text-lg font-black tracking-wider text-violet-300 mb-4 uppercase">Ficha de proveedor</h3>
+            <div class="space-y-3">
+                <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Nombre</label>
+                    <input id="prov-f-nombre" placeholder="Nombre del proveedor" class="w-full bg-zinc-900 text-white text-sm rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"></div>
+                <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">WhatsApp</label>
+                    <input id="prov-f-whatsapp" inputmode="tel" placeholder="+34 600 000 000" class="w-full bg-zinc-900 text-white text-sm rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"></div>
+                <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Correo(s) de PayPal</label>
+                    <div id="prov-f-paypals" class="space-y-2"></div>
+                    <button onclick="provAddPaypalInput('')" class="mt-2 text-xs text-violet-300 hover:text-white cursor-pointer">➕ Añadir otro correo de PayPal</button></div>
+                <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Precios</label>
+                    <div id="prov-f-precios" class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 mt-1"></div></div>
+                <div class="flex items-center justify-between gap-2 border-t border-zinc-800 pt-3">
+                    <label class="text-xs text-zinc-300 uppercase flex-1">Envío gratis cada</label>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <input id="prov-f-envio" placeholder="X" class="w-14 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-violet-400/30 focus:outline-none focus:border-violet-400">
+                        <span class="text-[10px] text-zinc-500 uppercase whitespace-nowrap">productos</span>
+                    </div>
+                </div>
+                <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Notas</label>
+                    <textarea id="prov-f-notas" rows="2" placeholder="Opcional" class="w-full bg-zinc-900 text-white text-sm rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"></textarea></div>
+            </div>
+            <p class="text-[10px] text-zinc-600 mt-3">Ningún dato es obligatorio.</p>
+            <div class="flex justify-end gap-3 mt-4">
+                <button onclick="closeProvEditor()" class="px-4 py-2 text-xs text-zinc-400 hover:text-white cursor-pointer">CANCELAR</button>
+                <button onclick="saveProvEditor()" class="px-5 py-2 bg-violet-400 text-black text-xs font-black uppercase rounded-full hover:bg-violet-300 cursor-pointer">GUARDAR</button>
+            </div>
+        </div>
+    </div>
 
     <div id="view-pedidos" class="hidden w-full pt-16 p-4 md:p-8 max-w-[100rem] mx-auto">
         <div class="flex items-center gap-3 mb-2 border-b border-zinc-800 pb-3">
@@ -1185,7 +1228,7 @@
                 wishlist: { db, structure },
                 biblioteca: { pDb, pStructure, pTeamCrests },
                 pedidos: { pOrders, pedidosArchivo, pedidosClientes, pedidosProveedores, pedidosPreciosClientes, savedAddresses },
-                ajustes: { versionOptions: pedidoVersionOptions, versionEn: pedidoVersionEn }
+                ajustes: { versionOptions: pedidoVersionOptions, versionEn: pedidoVersionEn, proveedoresFichas }
             };
         }
 
@@ -1197,7 +1240,7 @@
         //     tiene, se recupera solo;
         //  3) la copia JSON completa los incluye (buildFullBackup) y existe un archivo de "solo ajustes" (wishlist-settings-v1).
         function getSettings() {
-            return { structure, pStructure, clientes: pedidosClientes, proveedores: pedidosProveedores, addresses: savedAddresses, precios: pedidosPreciosClientes, versionOptions: pedidoVersionOptions, versionEn: pedidoVersionEn };
+            return { structure, pStructure, clientes: pedidosClientes, proveedores: pedidosProveedores, addresses: savedAddresses, precios: pedidosPreciosClientes, versionOptions: pedidoVersionOptions, versionEn: pedidoVersionEn, fichas: proveedoresFichas };
         }
         let mirrorEnabled = false, _mirrorTimer = null;
         function mirrorSettings() {
@@ -1264,6 +1307,11 @@
                     Object.keys(d.precios[k] || {}).forEach(f => { if (!pedidosPreciosClientes[k][f] && d.precios[k][f]) { pedidosPreciosClientes[k][f] = d.precios[k][f]; added++; pcAdded = true; } });
                 });
             }
+            let fiAdded = false;
+            (Array.isArray(d.fichas) ? d.fichas : []).forEach(f => {
+                if (f && f.id && !proveedoresFichas.some(x => x.id === f.id)) { proveedoresFichas.push(JSON.parse(JSON.stringify(f))); added++; fiAdded = true; }
+            });
+            if (fiAdded) saveProveedoresFichas();
             const stAdded = mergeStructure(structure, d.structure);
             const pstAdded = mergeStructure(pStructure, d.pStructure);
             if (stAdded) added++;
@@ -1312,7 +1360,8 @@
                     clientes: parsed.pedidos.pedidosClientes, proveedores: parsed.pedidos.pedidosProveedores,
                     precios: parsed.pedidos.pedidosPreciosClientes, addresses: parsed.pedidos.savedAddresses,
                     versionOptions: parsed.ajustes && parsed.ajustes.versionOptions,
-                    versionEn: parsed.ajustes && parsed.ajustes.versionEn
+                    versionEn: parsed.ajustes && parsed.ajustes.versionEn,
+                    fichas: parsed.ajustes && parsed.ajustes.proveedoresFichas
                 });
                 await savePOrders();
                 await savePedidosArchivo();
@@ -3966,6 +4015,11 @@
             document.getElementById('view-wishlist').classList.toggle('hidden', tab !== 'wishlist');
             document.getElementById('view-pedido').classList.toggle('hidden', tab !== 'pedido');
             document.getElementById('view-pedidos').classList.toggle('hidden', tab !== 'pedidos');
+            document.getElementById('view-proveedores').classList.toggle('hidden', tab !== 'proveedores');
+            const pvBtn = document.getElementById('tab-btn-proveedores');
+            ['bg-violet-400', 'text-black', 'shadow-[0_0_15px_rgba(167,139,250,0.4)]'].forEach(c => pvBtn.classList.toggle(c, tab === 'proveedores'));
+            ['text-zinc-400', 'hover:text-white'].forEach(c => pvBtn.classList.toggle(c, tab !== 'proveedores'));
+            if (tab === 'proveedores') renderProveedoresFichas();
             const wBtn = document.getElementById('tab-btn-wishlist'), pBtn = document.getElementById('tab-btn-pedido'), pdBtn = document.getElementById('tab-btn-pedidos');
             wBtn.classList.toggle('bg-[#39FF14]', tab === 'wishlist');
             wBtn.classList.toggle('text-black', tab === 'wishlist');
@@ -3986,7 +4040,8 @@
             const glows = {
                 wishlist: 'rgba(57,255,20,0.14)',
                 pedido: 'rgba(56,189,248,0.14)',
-                pedidos: 'rgba(251,191,36,0.14)'
+                pedidos: 'rgba(251,191,36,0.14)',
+                proveedores: 'rgba(167,139,250,0.14)'
             };
             if (glow) glow.style.background = `radial-gradient(ellipse 70% 40% at 50% 0%, ${glows[tab] || glows.wishlist}, transparent 70%)`;
             try { localStorage.setItem('wishlist_active_tab', tab); } catch (e) {}
@@ -7259,6 +7314,110 @@
             savePreciosClientes();
         };
 
+        // ============ PESTAÑA PROVEEDORES: fichas (contacto, PayPal, precios). Independiente de los proveedores de los pedidos. ============
+        let proveedoresFichas = [];
+        try { const raw = JSON.parse(localStorage.getItem('proveedores_fichas_v1') || '[]'); if (Array.isArray(raw)) proveedoresFichas = raw; } catch (e) {}
+        const PROV_PRECIOS_CAMPOS = [...PRECIOS_CAMPOS, { key: 'gorras', label: 'GORRAS' }, { key: 'balaclava', label: 'BALACLAVA' }, { key: 'zapatos', label: 'ZAPATOS' }];
+        function saveProveedoresFichas() { try { localStorage.setItem('proveedores_fichas_v1', JSON.stringify(proveedoresFichas)); } catch (e) {} mirrorSettings(); }
+        let provEditingId = null;
+        window.renderProveedoresFichas = function() {
+            const list = document.getElementById('prov-list'); if (!list) return;
+            const q = (document.getElementById('prov-search').value || '').trim().toLowerCase();
+            document.getElementById('prov-count').textContent = proveedoresFichas.length ? `${proveedoresFichas.length} ficha${proveedoresFichas.length === 1 ? '' : 's'}` : '';
+            const shown = proveedoresFichas.map((f, i) => ({ f, i })).filter(({ f }) => !q || JSON.stringify(f).toLowerCase().includes(q));
+            if (!proveedoresFichas.length) { list.innerHTML = '<p class="text-zinc-500 text-sm col-span-full">Aún no hay fichas. Pulsa «➕ Nueva ficha» para crear la primera.</p>'; return; }
+            if (!shown.length) { list.innerHTML = '<p class="text-zinc-500 text-sm col-span-full">Ninguna ficha coincide con la búsqueda.</p>'; return; }
+            list.innerHTML = shown.map(({ f, i }) => {
+                const wa = String(f.whatsapp || '').replace(/[^\d]/g, '');
+                const precios = PROV_PRECIOS_CAMPOS.filter(c => f.precios && String(f.precios[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(f.precios[c.key])}</span></div>`).join('');
+                return `<div class="neon-card-green rounded-2xl p-4 flex flex-col gap-2 border border-violet-400/30" draggable="${q ? 'false' : 'true'}" ondragstart="provDragStart(event, ${i})" ondragover="provDragOver(event)" ondragleave="this.classList.remove('ring-2','ring-violet-400')" ondrop="provDrop(event, ${i})">
+                    <div class="flex items-center gap-2">
+                        <span class="text-zinc-600 cursor-grab ${q ? 'hidden' : ''}" title="Arrastra para ordenar">⠿</span>
+                        <h3 class="font-black text-white uppercase truncate flex-1">${escapeHtml(f.nombre || 'Sin nombre')}</h3>
+                        <button onclick="moveProvFicha(${i}, -1)" class="text-zinc-500 hover:text-violet-300 text-xs px-1 ${i === 0 ? 'opacity-20 pointer-events-none' : ''}" title="Subir">▲</button>
+                        <button onclick="moveProvFicha(${i}, 1)" class="text-zinc-500 hover:text-violet-300 text-xs px-1 ${i === proveedoresFichas.length - 1 ? 'opacity-20 pointer-events-none' : ''}" title="Bajar">▼</button>
+                        <button onclick="openProvEditor('${f.id}')" class="text-zinc-500 hover:text-blue-400 text-xs px-1" title="Editar">✏️</button>
+                        <button onclick="deleteProvFicha('${f.id}')" class="del-x-btn" title="Eliminar ficha">✕</button>
+                    </div>
+                    ${f.whatsapp ? `<a href="https://wa.me/${wa}" target="_blank" rel="noopener" class="text-sm text-emerald-400 hover:text-emerald-300 font-bold">💬 ${escapeHtml(f.whatsapp)}</a>` : ''}
+                    ${(f.paypals || []).filter(Boolean).map(m => `<div class="flex items-center gap-2 text-sm"><span class="text-sky-400 truncate">💳 ${escapeHtml(m)}</span><button onclick="provCopy(this, '${escAttr(m).replace(/'/g, '&#39;')}')" class="text-[10px] text-zinc-500 hover:text-white shrink-0" title="Copiar">📋</button></div>`).join('')}
+                    ${precios ? `<div class="text-xs space-y-0.5 mt-1 border-t border-zinc-800 pt-2">${precios}</div>` : ''}
+                    ${String(f.envioGratisCada || '').trim() ? `<div class="text-xs text-violet-300 font-bold">🚚 Envío gratis cada ${escapeHtml(f.envioGratisCada)} productos</div>` : ''}
+                    ${f.notas ? `<div class="text-xs text-zinc-400 whitespace-pre-wrap border-t border-zinc-800 pt-2">${escapeHtml(f.notas)}</div>` : ''}
+                </div>`;
+            }).join('');
+        };
+        window.provCopy = function(btn, text) {
+            const done = () => { btn.textContent = '✔'; setTimeout(() => { btn.textContent = '📋'; }, 1200); };
+            try { navigator.clipboard.writeText(text).then(done, done); } catch (e) { done(); }
+        };
+        window.provAddPaypalInput = function(value) {
+            const box = document.getElementById('prov-f-paypals');
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2';
+            row.innerHTML = `<input type="email" data-paypal placeholder="correo@paypal.com" class="flex-1 bg-zinc-900 text-white text-sm rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"><button class="del-x-btn" title="Quitar">✕</button>`;
+            row.querySelector('input').value = value || '';
+            row.querySelector('button').onclick = () => row.remove();
+            box.appendChild(row);
+        };
+        window.openProvEditor = function(id) {
+            provEditingId = id;
+            const f = (id && proveedoresFichas.find(x => x.id === id)) || {};
+            document.getElementById('prov-editor-title').textContent = id ? 'Editar ficha' : 'Nueva ficha de proveedor';
+            document.getElementById('prov-f-nombre').value = f.nombre || '';
+            document.getElementById('prov-f-whatsapp').value = f.whatsapp || '';
+            document.getElementById('prov-f-envio').value = f.envioGratisCada || '';
+            document.getElementById('prov-f-notas').value = f.notas || '';
+            document.getElementById('prov-f-paypals').innerHTML = '';
+            const pps = (f.paypals || []).filter(Boolean); (pps.length ? pps : ['']).forEach(provAddPaypalInput);
+            document.getElementById('prov-f-precios').innerHTML = PROV_PRECIOS_CAMPOS.map(c => `
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-[11px] text-zinc-300 uppercase flex-1 truncate" title="${c.label}">${c.label}</label>
+                    <input data-prov-precio="${c.key}" placeholder="—" class="w-20 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">
+                </div>`).join('');
+            document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { inp.value = (f.precios && f.precios[inp.dataset.provPrecio]) || ''; });
+            const m = document.getElementById('prov-editor'); m.classList.remove('hidden'); m.classList.add('flex');
+            setTimeout(() => document.getElementById('prov-f-nombre').focus(), 50);
+        };
+        window.closeProvEditor = function() { const m = document.getElementById('prov-editor'); m.classList.add('hidden'); m.classList.remove('flex'); provEditingId = null; };
+        window.saveProvEditor = function() {
+            const precios = {};
+            document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { const v = inp.value.trim(); if (v) precios[inp.dataset.provPrecio] = v; });
+            const data = {
+                nombre: document.getElementById('prov-f-nombre').value.trim(),
+                whatsapp: document.getElementById('prov-f-whatsapp').value.trim(),
+                paypals: [...document.querySelectorAll('#prov-f-paypals [data-paypal]')].map(i => i.value.trim()).filter(Boolean),
+                precios,
+                envioGratisCada: document.getElementById('prov-f-envio').value.trim(),
+                notas: document.getElementById('prov-f-notas').value.trim(),
+            };
+            const existing = provEditingId && proveedoresFichas.find(x => x.id === provEditingId);
+            if (existing) Object.assign(existing, data);
+            else proveedoresFichas.push({ id: 'prov-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...data });
+            saveProveedoresFichas(); closeProvEditor(); renderProveedoresFichas();
+        };
+        window.deleteProvFicha = function(id) {
+            const f = proveedoresFichas.find(x => x.id === id); if (!f) return;
+            openConfirmDelete(`¿Eliminar la ficha «${f.nombre || 'Sin nombre'}»?`, () => {
+                proveedoresFichas = proveedoresFichas.filter(x => x.id !== id);
+                saveProveedoresFichas(); renderProveedoresFichas();
+            });
+        };
+        window.moveProvFicha = function(i, dir) {
+            const j = i + dir; if (j < 0 || j >= proveedoresFichas.length) return;
+            const [m] = proveedoresFichas.splice(i, 1); proveedoresFichas.splice(j, 0, m);
+            saveProveedoresFichas(); renderProveedoresFichas();
+        };
+        let provDragIdx = null;
+        window.provDragStart = function(e, i) { provDragIdx = i; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'prov'); } catch (x) {} };
+        window.provDragOver = function(e) { if (provDragIdx === null) return; e.preventDefault(); e.currentTarget.classList.add('ring-2', 'ring-violet-400'); };
+        window.provDrop = function(e, i) {
+            if (provDragIdx === null) return; e.preventDefault();
+            const from = provDragIdx; provDragIdx = null;
+            if (from !== i) { const [m] = proveedoresFichas.splice(from, 1); proveedoresFichas.splice(i, 0, m); saveProveedoresFichas(); }
+            renderProveedoresFichas();
+        };
+
         // Cada descarga de PDF guarda una foto fija (snapshot) de la hoja en ese momento - no afecta a la plantilla editable.
         function archiveOrderSheet(sheet, cliente, paid, proveedor) {
             if (!sheet) return;
@@ -7930,7 +8089,7 @@
         var zsSrcToPath = new Map(), zsPathToSrc = new Map(), zsUnresolved = new Set(), zsPendingLocal = new Set();
         var zsChain = Promise.resolve(), zsFirstMerge = false, zsDeletePromptOpen = false, zsForceDelete = false, zsKicked = false;
         const ZS_MISSING = new Error('zs-missing-image');
-        const ZS_DOMAIN = { wl_group: 'settings', wl_folder: 'settings', wl_collection: 'settings', wl_sub: 'settings', pl_group: 'settings', pl_folder: 'settings', pl_collection: 'settings', pl_sub: 'settings', cliente: 'settings', proveedor: 'settings', version: 'settings', address: 'settings', price: 'settings', sheet_row: 'orders', pedido_row: 'pedidos', wl_item: 'wl', wl_order: 'wl', pl_item: 'pl', pl_order: 'pl', crest: 'crest', sheet: 'orders', pedido: 'pedidos', settings: 'settings' };
+        const ZS_DOMAIN = { wl_group: 'settings', wl_folder: 'settings', wl_collection: 'settings', wl_sub: 'settings', pl_group: 'settings', pl_folder: 'settings', pl_collection: 'settings', pl_sub: 'settings', cliente: 'settings', proveedor: 'settings', version: 'settings', prov_ficha: 'settings', address: 'settings', price: 'settings', sheet_row: 'orders', pedido_row: 'pedidos', wl_item: 'wl', wl_order: 'wl', pl_item: 'pl', pl_order: 'pl', crest: 'crest', sheet: 'orders', pedido: 'pedidos', settings: 'settings' };
 
         function zsRun(fn) { const p = zsChain.then(() => fn()); zsChain = p.catch(e => console.error('[sync]', e)); return p; }
         function zsCanSync() { return zsReady && !!window.ZSync && !!ZSync.user && !!zsSnapshot && zsSnapshotUser === ZSync.user.id; }
@@ -8040,6 +8199,7 @@
             pOrders.sheets.forEach(x => zsAssignListIds(x.rows, 'row-'));
             pedidosArchivo.forEach(x => zsAssignListIds(x.rows, 'row-'));
             zsAssignListIds(savedAddresses, 'addr-');
+            zsAssignListIds(proveedoresFichas, 'prov-');
             if (s) { try { await localforage.setItem('pedido_orders_v2', pOrders); } catch (e) {} }
             if (a) await savePedidosArchivo();
         }
@@ -8169,6 +8329,7 @@
             const names = (list, c) => list.forEach((name, order) => add(c, name, { name, order }));
             names(pedidosClientes, 'cliente'); names(pedidosProveedores, 'proveedor'); pedidoVersionOptions.forEach((name, order) => add('version', name, pedidoVersionEn[name] ? { name, order, en: pedidoVersionEn[name] } : { name, order }));
             savedAddresses.forEach((x, order) => add('address', x.id, { ...x, order }));
+            proveedoresFichas.forEach((x, order) => add('prov_ficha', x.id, { ...x, order }));
             Object.entries(pedidosPreciosClientes).forEach(([name, prices]) => Object.entries(prices).forEach(([field, value]) => add('price', JSON.stringify([name, field]), { name, field, value })));
             return { records, skipped };
         }
@@ -8280,15 +8441,16 @@
             return out;
         }
 
-        function zsState() { return { db, pDb, pTeamCrests, pOrders, pedidosArchivo, structure, pStructure, pedidosClientes, pedidosProveedores, pedidoVersionOptions, pedidoVersionEn, savedAddresses, pedidosPreciosClientes }; }
+        function zsState() { return { db, pDb, pTeamCrests, pOrders, pedidosArchivo, structure, pStructure, pedidosClientes, pedidosProveedores, pedidoVersionOptions, pedidoVersionEn, savedAddresses, pedidosPreciosClientes, proveedoresFichas }; }
         function zsSetState(x) {
             ({ db, pDb, pTeamCrests, pOrders, pedidosArchivo, structure, pStructure, pedidosClientes, pedidosProveedores, pedidoVersionOptions, savedAddresses, pedidosPreciosClientes } = x);
             if (x.pedidoVersionEn) pedidoVersionEn = x.pedidoVersionEn;
+            if (Array.isArray(x.proveedoresFichas)) proveedoresFichas = x.proveedoresFichas;
         }
         async function zsPersist(x, check = () => {}) {
             for (const [key, value] of [['ninjagoal_db_v3', x.db], ['pedido_db_v1', x.pDb], ['pedido_crests_v1', x.pTeamCrests], ['pedido_orders_v2', x.pOrders], ['pedidos_archivo_v1', x.pedidosArchivo]]) { check(); await localforage.setItem(key, value); check(); }
-            for (const [key, value] of [['wishlist_structure_v2', x.structure], ['pedido_structure_v2', x.pStructure], ['pedidos_clientes_v1', x.pedidosClientes], ['pedidos_proveedores_v1', x.pedidosProveedores], ['pedido_version_opciones_v1', x.pedidoVersionOptions], ['pedido_version_en_v1', x.pedidoVersionEn || {}], ['pedidos_direcciones_v1', x.savedAddresses], ['pedidos_precios_clientes_v1', x.pedidosPreciosClientes]]) { check(); localStorage.setItem(key, JSON.stringify(value)); }
-            await localforage.setItem('settings_mirror_v1', { structure: x.structure, pStructure: x.pStructure, clientes: x.pedidosClientes, proveedores: x.pedidosProveedores, addresses: x.savedAddresses, precios: x.pedidosPreciosClientes, versionOptions: x.pedidoVersionOptions, versionEn: x.pedidoVersionEn || {} });
+            for (const [key, value] of [['wishlist_structure_v2', x.structure], ['pedido_structure_v2', x.pStructure], ['pedidos_clientes_v1', x.pedidosClientes], ['pedidos_proveedores_v1', x.pedidosProveedores], ['pedido_version_opciones_v1', x.pedidoVersionOptions], ['pedido_version_en_v1', x.pedidoVersionEn || {}], ['pedidos_direcciones_v1', x.savedAddresses], ['pedidos_precios_clientes_v1', x.pedidosPreciosClientes], ['proveedores_fichas_v1', x.proveedoresFichas || []]]) { check(); localStorage.setItem(key, JSON.stringify(value)); }
+            await localforage.setItem('settings_mirror_v1', { structure: x.structure, pStructure: x.pStructure, clientes: x.pedidosClientes, proveedores: x.pedidosProveedores, addresses: x.savedAddresses, precios: x.pedidosPreciosClientes, versionOptions: x.pedidoVersionOptions, versionEn: x.pedidoVersionEn || {}, fichas: x.proveedoresFichas || [] });
         }
         function zsPrepare(snapshot, remoteDeleted) {
             const previous = zsSnapshot;
@@ -8312,6 +8474,7 @@
             next.pedidoVersionOptions = rows('version').map(x => x.name);
             next.pedidoVersionEn = Object.fromEntries(rows('version').filter(x => x.en).map(x => [x.name, x.en]));
             next.savedAddresses = rows('address').map(clean);
+            next.proveedoresFichas = rows('prov_ficha').map(clean);
             next.pedidosPreciosClientes = {};
             rows('price').forEach(x => { (next.pedidosPreciosClientes[x.name] ||= {})[x.field] = x.value; });
 
