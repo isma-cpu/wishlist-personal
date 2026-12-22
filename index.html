@@ -2423,22 +2423,26 @@
         window.confirmRemoveDuplicates = async function() {
             const chosen = [...document.querySelectorAll('#dupes-body input[data-dupe]:checked')].map(el => dupesFound[+el.dataset.dupe]).filter(Boolean);
             if (!chosen.length) { closeDuplicatesFinder(); return; }
-            // Copia de seguridad completa ANTES de borrar nada.
             const btn = document.getElementById('dupes-confirm-btn');
             btn.textContent = '⏳ Guardando copia…';
-            // Nunca bloquea el borrado: dentro del navegador se guardan las fotos que se van a quitar (poco espacio) y
-            // además se intenta descargar la copia completa (por trozos, sirve aunque haya miles de fotos).
+            // Nunca se queda colgado: solo se guardan las fotos que se van a quitar (poco espacio), no una copia de
+            // TODO (con miles de fotos esa copia completa tardaba muchísimo o colgaba el navegador). Cada paso tiene
+            // un tiempo máximo; si no termina, se borra igualmente.
+            const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('timeout'), ms))]);
+            const removedCopy = chosen.map(d => { const it = db[d.colId] && db[d.colId][d.removeIndex]; return it ? { colId: d.colId, index: d.removeIndex, at: Date.now(), item: it } : null; }).filter(Boolean);
             let ok = false;
             try {
-                const prev = (await localforage.getItem('wishlist_repetidos_quitados_v1')) || [];
-                chosen.forEach(d => { const it = db[d.colId] && db[d.colId][d.removeIndex]; if (it) prev.push({ colId: d.colId, index: d.removeIndex, at: Date.now(), item: it }); });
-                await localforage.setItem('wishlist_repetidos_quitados_v1', prev.slice(-2000));
+                await withTimeout((async () => {
+                    const prev = (await localforage.getItem('wishlist_repetidos_quitados_v1')) || [];
+                    await localforage.setItem('wishlist_repetidos_quitados_v1', prev.concat(removedCopy).slice(-2000));
+                })(), 6000);
             } catch (e) { console.warn('copia de repetidos', e); }
             try {
-                ok = await saveFileUniversal(`wishlist_copia_antes_de_quitar_repetidos_${new Date().toISOString().split('T')[0]}.json`, jsonBlob(buildFullBackup()));
-            } catch (e) { console.warn('copia completa', e); ok = false; }
+                ok = (await withTimeout(saveFileUniversal(`wishlist_repetidos_quitados_${new Date().toISOString().split('T')[0]}.json`, jsonBlob({ __backup: 'wishlist-repetidos-quitados-v1', exportedAt: new Date().toISOString(), fotos: removedCopy })), 6000)) === true;
+            } catch (e) { console.warn('archivo de repetidos', e); ok = false; }
             btn.textContent = 'Borrar marcadas';
-            await removeChosenDuplicates(chosen, ok === true);
+            try { await removeChosenDuplicates(chosen, ok === true); }
+            catch (e) { console.error('quitar repetidos', e); openConfirmNotice('❌ No se pudieron borrar los repetidos: ' + (e && e.message || e), () => {}, null, { confirmLabel: 'ENTENDIDO' }); }
         };
         async function removeChosenDuplicates(chosen, downloaded) {
             const fill = (keep, rem) => {
@@ -2467,7 +2471,7 @@
             zsMarkImportApproved();
             zsSendRemovedDupes(removedSids);
             await saveDB();
-            openConfirmNotice(`✅ Se han borrado ${removed} foto${removed === 1 ? '' : 's'} repetida${removed === 1 ? '' : 's'}. ${downloaded ? 'Se ha descargado una copia de seguridad de antes del borrado.' : 'Las fotos quitadas quedan guardadas dentro del navegador por si hiciera falta recuperarlas.'}`, () => {}, null, { confirmLabel: 'ENTENDIDO' });
+            openConfirmNotice(`✅ Se han borrado ${removed} foto${removed === 1 ? '' : 's'} repetida${removed === 1 ? '' : 's'}. ${downloaded ? 'Se ha descargado un archivo con las fotos quitadas, por si quieres recuperar alguna.' : 'Las fotos quitadas quedan guardadas dentro del navegador por si hiciera falta recuperarlas.'}`, () => {}, null, { confirmLabel: 'ENTENDIDO' });
         }
 
         // --- COMPARAR PRODUCTOS (Wishlist): las fotos seleccionadas lado a lado, con zoom/arrastre sincronizado ---
