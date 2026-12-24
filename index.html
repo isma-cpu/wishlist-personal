@@ -389,37 +389,22 @@
     <div id="version-option-menu" class="hidden fixed bg-white border border-gray-300 rounded-xl shadow-lg z-[310] flex flex-col min-w-[10rem] py-1 overflow-hidden"></div>
 
 
-    <!-- PROBADOR DE DISEÑOS (Camisetas de cantantes): recortar el diseño frontal/trasero y probarlo sobre otras camisetas -->
+    <!-- PROBADOR DE DISEÑOS (Camisetas de cantantes): recortar el diseño frontal + trasero de un producto y probarlos juntos sobre otras camisetas -->
     <div id="try-modal" class="fixed inset-0 bg-black hidden z-[240] flex-col">
         <div class="flex items-center gap-3 px-4 py-3 border-b border-zinc-800">
             <span class="text-xl">🎨</span>
             <h3 class="text-base md:text-lg font-black tracking-wider text-pink-400 uppercase whitespace-nowrap">Probador de diseños</h3>
-            <span class="text-[11px] text-zinc-500 hidden md:inline">Recorta el dibujo de una camiseta y mira cómo queda en otras de otro color</span>
+            <span class="text-[11px] text-zinc-500 hidden md:inline">Recorta el diseño frontal y el trasero de un producto y mira cómo quedan en otras camisetas</span>
             <button onclick="closeTryOn()" class="ml-auto shrink-0 whitespace-nowrap px-4 py-1.5 bg-pink-400 text-black text-xs font-black uppercase rounded-full hover:bg-pink-300 cursor-pointer">Cerrar ✕</button>
         </div>
         <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-            <!-- 1) diseño -->
-            <div class="lg:w-[420px] shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 space-y-3 lg:overflow-y-auto">
-                <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold">1 · Camiseta con el diseño</div>
+            <div class="lg:w-[600px] shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 space-y-3 lg:overflow-y-auto">
+                <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold">1 · Producto con el diseño</div>
                 <div id="try-src-list" class="flex gap-2 overflow-x-auto pb-2"></div>
-                <div class="relative bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden select-none">
-                    <canvas id="try-crop-canvas" class="block w-full cursor-crosshair touch-none"></canvas>
-                    <div id="try-crop-empty" class="absolute inset-0 flex items-center justify-center text-zinc-600 text-sm p-6 text-center pointer-events-none">Elige arriba una camiseta y arrastra sobre el dibujo para recortarlo</div>
-                </div>
-                <div class="flex gap-2">
-                    <button onclick="tryUseCrop('front')" class="flex-1 px-3 py-2 bg-pink-400/15 border border-pink-400/60 text-pink-300 text-xs font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">✂️ Usar como frontal</button>
-                    <button onclick="tryUseCrop('back')" class="flex-1 px-3 py-2 bg-pink-400/15 border border-pink-400/60 text-pink-300 text-xs font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">✂️ Usar como trasero</button>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                    <div><div class="text-[10px] uppercase text-zinc-500 mb-1">Frontal</div><div id="try-design-front" class="aspect-square rounded-xl border border-zinc-800 bg-[repeating-conic-gradient(#222_0_25%,#111_0_50%)] bg-[length:16px_16px] flex items-center justify-center overflow-hidden"></div></div>
-                    <div><div class="text-[10px] uppercase text-zinc-500 mb-1">Trasero</div><div id="try-design-back" class="aspect-square rounded-xl border border-zinc-800 bg-[repeating-conic-gradient(#222_0_25%,#111_0_50%)] bg-[length:16px_16px] flex items-center justify-center overflow-hidden"></div></div>
-                </div>
+                <div id="try-sides" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
                 <div class="space-y-2 border-t border-zinc-800 pt-3">
                     <label class="flex items-center gap-2 text-xs text-zinc-300"><input id="try-rmbg" type="checkbox" checked onchange="tryRefresh()" class="accent-pink-400"> Quitar el color de fondo de la camiseta</label>
                     <div class="flex items-center gap-2 text-[11px] text-zinc-400">Cuánto quitar <input id="try-tol" type="range" min="5" max="120" value="40" oninput="tryRefresh()" class="flex-1 accent-pink-400"></div>
-                    <div class="flex items-center gap-2 text-[11px] text-zinc-400">Color de fondo
-                        <span id="try-bg-swatch" class="w-5 h-5 rounded-full border border-zinc-600"></span>
-                        <span class="text-zinc-600">(automático; o pulsa sobre el diseño de arriba para elegirlo)</span></div>
                     <div class="flex items-center gap-2 text-[11px] text-zinc-400">Fusión con la tela
                         <select id="try-blend" onchange="tryRefresh()" class="flex-1 bg-zinc-900 text-white rounded-full px-2 py-1 border border-zinc-700">
                             <option value="source-over">Normal</option>
@@ -430,22 +415,18 @@
                     <div class="flex items-center gap-2 text-[11px] text-zinc-400">Opacidad <input id="try-opacity" type="range" min="30" max="100" value="100" oninput="tryRefresh()" class="flex-1 accent-pink-400"></div>
                 </div>
             </div>
-            <!-- 2) camisetas donde probarlo -->
             <div class="flex-1 min-w-0 p-4 flex flex-col gap-3 lg:overflow-y-auto">
                 <div class="flex flex-wrap items-center gap-2">
                     <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold mr-2">2 · Pruébalo en otras camisetas</div>
-                    <div class="flex rounded-full border border-zinc-700 overflow-hidden text-xs font-bold">
-                        <button id="try-side-front" onclick="trySetSide('front')" class="px-3 py-1.5">Frontal</button>
-                        <button id="try-side-back" onclick="trySetSide('back')" class="px-3 py-1.5">Trasero</button>
-                    </div>
-                    <select id="try-col-select" onchange="tryRenderPicker()" class="bg-zinc-900 text-white text-xs rounded-full px-3 py-1.5 border border-zinc-700 max-w-[16rem]"></select>
-                    <span class="text-[10px] text-zinc-500">Arrastra el diseño para moverlo · rueda o el control para cambiar el tamaño</span>
+                    <select id="try-col-select" onchange="tryRenderPicker()" class="bg-zinc-900 text-white text-xs rounded-full px-3 py-1.5 border border-zinc-700 max-w-[18rem]"></select>
+                    <span class="text-[10px] text-zinc-500">Arrastra el diseño para moverlo · rueda o el control para el tamaño · 🔄 cambia la foto de ese lado</span>
                 </div>
                 <div id="try-picker" class="flex gap-2 overflow-x-auto pb-2 min-h-[5.5rem]"></div>
-                <div id="try-targets" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));"></div>
+                <div id="try-targets" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));"></div>
             </div>
         </div>
     </div>
+
     <!-- PESTAÑA PROVEEDORES: fichas de contacto y precios (independiente de los proveedores de los pedidos) -->
     <div id="view-proveedores" class="hidden w-full pt-16 p-4 md:p-8 max-w-[90rem] mx-auto">
         <div class="flex flex-wrap items-center gap-3 mb-6 border-b border-zinc-800 pb-3 pt-4">
@@ -3923,7 +3904,7 @@
                     const grid = document.getElementById(`grid-${col.id}`);
                     items.forEach((item, index) => {
                         if (item.customization && !item.nameNumber) { item.nameNumber = item.customization; delete item.customization; }
-                        allImages.push({ ...item, colId: col.id, index: index });
+                        allImages.push({ ...item, colId: col.id, index: index, favGroup: col.id, favGroupName: col.name });
                     });
                     if (grid) {
                         if (sectionVisible) renderWishlistGrid(col.id);
@@ -3940,7 +3921,7 @@
                         const sGrid = document.getElementById(`grid-${sub.id}`);
                         sItems.forEach((item, index) => {
                             if (item.customization && !item.nameNumber) { item.nameNumber = item.customization; delete item.customization; }
-                            allImages.push({ ...item, colId: sub.id, index: index });
+                            allImages.push({ ...item, colId: sub.id, index: index, favGroup: col.id, favGroupName: col.name });
                         });
                         if (sGrid) {
                             if (sectionVisible) renderWishlistGrid(sub.id);
@@ -3973,10 +3954,19 @@
             if (currentView !== FAVORITOS_VIEW) { box.innerHTML = ''; return; }
             box.innerHTML = '';
             if (!favs.length) { box.innerHTML = '<p class="text-zinc-500 text-sm">Aún no tienes favoritos. Pulsa la ⭐ de la esquina de una foto para añadirla aquí.</p>'; return; }
-            const grid = document.createElement('div');
-            grid.className = 'grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-3';
-            favs.forEach(it => grid.appendChild(createImageCard(it, it.colId, it.index, true)));
-            box.appendChild(grid);
+            // Separados por colección; las fotos de sus subcolecciones van juntas dentro de su colección.
+            const groups = new Map();
+            favs.forEach(it => { const k = it.favGroup || it.colId; if (!groups.has(k)) groups.set(k, { name: it.favGroupName || '', items: [] }); groups.get(k).items.push(it); });
+            groups.forEach(g => {
+                const h = document.createElement('h3');
+                h.className = 'text-sm font-black text-[#39FF14] uppercase tracking-widest mt-6 mb-3 first:mt-0 flex items-center gap-2';
+                h.innerHTML = `${escapeHtml(g.name)} <span class="text-zinc-500 font-normal">${g.items.length}</span>`;
+                box.appendChild(h);
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-3';
+                g.items.forEach(it => grid.appendChild(createImageCard(it, it.colId, it.index, true)));
+                box.appendChild(grid);
+            });
         }
 
         function createImageCard(item, colId, index, isRecentView) {
@@ -7377,79 +7367,109 @@
 
 
         // ================== PROBADOR DE DISEÑOS (Camisetas de cantantes) ==================
-        // Recorte del diseño frontal/trasero (se guarda en el propio producto: designFront/designBack, así se sincroniza
-        // y no hay que recortar otra vez) y prueba sobre camisetas de cualquier colección: quitar el color de fondo,
-        // mover/escalar sobre cada camiseta y fusionar con la tela (multiplicar/pantalla) para que coja pliegues y color.
-        const tryState = { colId: null, srcKey: null, srcUrl: null, img: null, rect: null, drag: null, bg: null, bgManual: false, side: 'front', targets: [], cache: {} };
+        // Cada diseño son 2 partes: frontal y trasera, normalmente la foto principal y una relacionada del mismo producto.
+        // Los recortes se guardan en el propio producto (designFront/designBack + designFrontImg/designBackImg = qué foto),
+        // así se sincronizan. En cada camiseta de prueba se ven las 2 partes juntas (su foto frontal y su trasera).
+        const TRY_SIDES = [['front', 'Frontal'], ['back', 'Trasera']];
+        const tryState = { colId: null, srcKey: null, imgs: [], sides: { front: {}, back: {} }, bg: {}, targets: [], cache: {} };
         const tryLoadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
         function tryItem(key) { if (!key) return null; const [c, i] = key.split('|'); return db[c] && db[c][+i] || null; }
+        const tryDesignKey = side => side === 'front' ? 'designFront' : 'designBack';
         window.openTryOn = function(colId) {
-            tryState.colId = colId; tryState.targets = []; tryState.cache = {};
+            tryState.colId = colId; tryState.targets = []; tryState.cache = {}; tryState.srcKey = null;
             const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex');
             document.body.style.overflow = 'hidden';
-            // productos de la colección (y sus subcolecciones) con todas sus imágenes
             const col = structure.flatMap(g => g.collections).find(c => c.id === colId);
             const ids = [colId, ...((col && col.subCols) || []).map(x => x.id)];
+            const prods = [];
+            ids.forEach(cid => (db[cid] || []).forEach((it, i) => prods.push({ key: cid + '|' + i, it })));
             const list = document.getElementById('try-src-list');
-            const tiles = [];
-            ids.forEach(cid => (db[cid] || []).forEach((it, i) => {
-                [it.src, ...(it.related || [])].forEach((src, k) => tiles.push({ key: cid + '|' + i, src, k, has: !!(it.designFront || it.designBack) }));
-            }));
-            list.innerHTML = tiles.length ? tiles.map((t, n) => `<button data-try-src="${n}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 border-zinc-700 hover:border-pink-400" title="${t.k ? 'Imagen relacionada' : 'Imagen principal'}"><img src="${t.src}" class="w-full h-full object-cover pointer-events-none">${t.has && !t.k ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}</button>`).join('')
+            list.innerHTML = prods.length ? prods.map((p, n) => `<button data-try-src="${n}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 border-zinc-700 hover:border-pink-400" title="${(p.it.related || []).length + 1} fotos"><img src="${p.it.src}" class="w-full h-full object-cover pointer-events-none">${(p.it.designFront || p.it.designBack) ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}${(p.it.related || []).length ? `<span class="absolute bottom-0.5 left-0.5 text-[9px] bg-black/70 text-white rounded px-1">${(p.it.related || []).length + 1}</span>` : ''}</button>`).join('')
                 : '<p class="text-zinc-500 text-sm">Esta colección aún no tiene fotos.</p>';
-            list.querySelectorAll('[data-try-src]').forEach(b => b.onclick = () => { const t = tiles[+b.dataset.trySrc]; list.querySelectorAll('[data-try-src]').forEach(x => x.classList.replace('border-pink-400', 'border-zinc-700')); b.classList.replace('border-zinc-700', 'border-pink-400'); trySelectSource(t.key, t.src); });
-            // colecciones para elegir camisetas destino
-            const sel = document.getElementById('try-col-select');
-            const opts = [];
+            list.querySelectorAll('[data-try-src]').forEach(b => b.onclick = () => {
+                list.querySelectorAll('[data-try-src]').forEach(x => x.classList.replace('border-pink-400', 'border-zinc-700'));
+                b.classList.replace('border-zinc-700', 'border-pink-400');
+                trySelectProduct(prods[+b.dataset.trySrc].key);
+            });
+            const sel = document.getElementById('try-col-select'), opts = [];
             structure.forEach(g => g.collections.forEach(c => { opts.push([c.id, `${g.groupTitle} · ${c.name}`]); (c.subCols || []).forEach(x => opts.push([x.id, `${g.groupTitle} · ${c.name} › ${x.name}`])); }));
             sel.innerHTML = opts.map(([id, n]) => `<option value="${id}">${escapeHtml(n)}</option>`).join('');
             const firstOther = opts.find(([id]) => !ids.includes(id) && (db[id] || []).length);
             if (firstOther) sel.value = firstOther[0];
-            trySetSide('front');
+            document.getElementById('try-sides').innerHTML = '';
             tryRenderPicker();
-            if (tiles.length) list.querySelector('[data-try-src]').click();
-            tryRenderDesigns(); tryRenderTargets();
+            if (prods.length) list.querySelector('[data-try-src]').click(); else tryRenderTargets();
         };
         window.closeTryOn = function() { const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
-        async function trySelectSource(key, src) {
-            tryState.srcKey = key; tryState.srcUrl = src; tryState.rect = null; tryState.bgManual = false;
-            tryState.img = await tryLoadImg(src);
-            document.getElementById('try-crop-empty').classList.add('hidden');
-            tryDrawCrop(); tryRenderDesigns(); tryRenderTargets();
+        async function trySelectProduct(key) {
+            const it = tryItem(key); if (!it) return;
+            tryState.srcKey = key; tryState.imgs = [it.src, ...(it.related || [])]; tryState.bg = {}; tryState.cache = {};
+            const fi = Number.isInteger(it.designFrontImg) && it.designFrontImg < tryState.imgs.length ? it.designFrontImg : 0;
+            const bi = Number.isInteger(it.designBackImg) && it.designBackImg < tryState.imgs.length ? it.designBackImg : (tryState.imgs.length > 1 ? 1 : 0);
+            tryState.sides = { front: { imgIdx: fi }, back: { imgIdx: bi } };
+            const box = document.getElementById('try-sides');
+            box.innerHTML = TRY_SIDES.map(([side, label]) => `
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2 space-y-2" data-try-side="${side}">
+                    <div class="flex items-center gap-2"><span class="text-xs font-black text-pink-300 uppercase">${label}</span><span class="text-[10px] text-zinc-500">elige la foto ↓</span></div>
+                    <div class="flex gap-1.5 overflow-x-auto pb-1" data-role="thumbs"></div>
+                    <canvas data-role="crop" class="block w-full rounded-lg cursor-crosshair touch-none bg-zinc-900"></canvas>
+                    <button data-role="cut" class="w-full px-3 py-1.5 bg-pink-400/15 border border-pink-400/60 text-pink-300 text-[11px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">✂️ Recortar ${label.toLowerCase()}</button>
+                    <div class="flex items-center gap-2"><div data-role="result" class="flex-1 h-24 rounded-lg border border-zinc-800 bg-[repeating-conic-gradient(#222_0_25%,#111_0_50%)] bg-[length:16px_16px] flex items-center justify-center overflow-hidden relative"></div></div>
+                    <div class="flex items-center gap-1.5 text-[10px] text-zinc-500">Fondo a quitar <span data-role="swatch" class="w-4 h-4 rounded-full border border-zinc-600"></span><span>(toca la foto para elegirlo)</span></div>
+                </div>`).join('');
+            for (const [side] of TRY_SIDES) {
+                const el = box.querySelector(`[data-try-side="${side}"]`);
+                el.querySelector('[data-role=cut]').onclick = () => tryUseCrop(side);
+                tryWireCrop(side, el.querySelector('[data-role=crop]'));
+                tryRenderThumbs(side);
+                await tryLoadSideImg(side);
+            }
+            tryRenderDesigns(); tryRenderTargets();
         }
-        function tryCropCanvasScale() { const c = document.getElementById('try-crop-canvas'); return c.width / c.getBoundingClientRect().width || 1; }
-        function tryDrawCrop() {
-            const c = document.getElementById('try-crop-canvas'), im = tryState.img; if (!im) return;
-            const maxW = 900, sc = Math.min(1, maxW / im.naturalWidth);
+        function trySideEl(side, role) { return document.querySelector(`#try-sides [data-try-side="${side}"] [data-role="${role}"]`); }
+        function tryRenderThumbs(side) {
+            const box = trySideEl(side, 'thumbs'), cur = tryState.sides[side].imgIdx;
+            box.innerHTML = tryState.imgs.map((src, k) => `<button data-k="${k}" class="relative shrink-0 w-11 h-14 rounded-md overflow-hidden border-2 ${k === cur ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${k ? 'Relacionada ' + k : 'Principal'}"><img src="${src}" class="w-full h-full object-cover pointer-events-none">${k ? '' : '<span class="absolute bottom-0 inset-x-0 text-[7px] bg-black/70 text-white text-center">PRINC.</span>'}</button>`).join('');
+            box.querySelectorAll('[data-k]').forEach(b => b.onclick = async () => { tryState.sides[side].imgIdx = +b.dataset.k; tryState.sides[side].rect = null; tryRenderThumbs(side); await tryLoadSideImg(side); });
+        }
+        async function tryLoadSideImg(side) {
+            const st = tryState.sides[side];
+            st.img = await tryLoadImg(tryState.imgs[st.imgIdx]);
+            tryDrawCrop(side);
+        }
+        function tryDrawCrop(side) {
+            const st = tryState.sides[side], c = trySideEl(side, 'crop'), im = st.img; if (!im || !c) return;
+            const sc = Math.min(1, 700 / im.naturalWidth);
             c.width = Math.round(im.naturalWidth * sc); c.height = Math.round(im.naturalHeight * sc);
             const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
-            const r = tryState.rect;
+            const r = st.rect;
             if (r && r.w > 2 && r.h > 2) {
                 g.fillStyle = 'rgba(0,0,0,0.55)';
                 g.fillRect(0, 0, c.width, r.y); g.fillRect(0, r.y + r.h, c.width, c.height - r.y - r.h); g.fillRect(0, r.y, r.x, r.h); g.fillRect(r.x + r.w, r.y, c.width - r.x - r.w, r.h);
-                g.strokeStyle = '#f472b6'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(r.x, r.y, r.w, r.h); g.setLineDash([]);
+                g.strokeStyle = '#f472b6'; g.lineWidth = 3; g.setLineDash([8, 5]); g.strokeRect(r.x, r.y, r.w, r.h); g.setLineDash([]);
             }
         }
-        (function wireTryCrop() {
-            const c = document.getElementById('try-crop-canvas'); if (!c) return;
+        function tryWireCrop(side, c) {
+            const st = () => tryState.sides[side];
             const pt = e => { const b = c.getBoundingClientRect(), k = c.width / b.width; return { x: (e.clientX - b.left) * k, y: (e.clientY - b.top) * k }; };
-            c.addEventListener('pointerdown', e => { if (!tryState.img) return; c.setPointerCapture(e.pointerId); const p = pt(e); tryState.drag = { x0: p.x, y0: p.y, moved: false }; });
+            c.addEventListener('pointerdown', e => { if (!st().img) return; c.setPointerCapture(e.pointerId); const p = pt(e); st().drag = { x0: p.x, y0: p.y, moved: false, prev: st().rect }; });
             c.addEventListener('pointermove', e => {
-                const d = tryState.drag; if (!d) return; const p = pt(e);
+                const d = st().drag; if (!d) return; const p = pt(e);
                 if (Math.abs(p.x - d.x0) + Math.abs(p.y - d.y0) > 4) d.moved = true;
-                tryState.rect = { x: Math.max(0, Math.min(d.x0, p.x)), y: Math.max(0, Math.min(d.y0, p.y)), w: Math.abs(p.x - d.x0), h: Math.abs(p.y - d.y0) };
-                tryDrawCrop();
+                if (!d.moved) return;
+                st().rect = { x: Math.max(0, Math.min(d.x0, p.x)), y: Math.max(0, Math.min(d.y0, p.y)), w: Math.abs(p.x - d.x0), h: Math.abs(p.y - d.y0) };
+                tryDrawCrop(side);
             });
             c.addEventListener('pointerup', e => {
-                const d = tryState.drag; tryState.drag = null; if (!d) return;
-                if (!d.moved) { // clic: elegir el color de fondo a quitar
-                    const p = pt(e); const px = c.getContext('2d').getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data;
-                    tryState.bg = [px[0], px[1], px[2]]; tryState.bgManual = true; tryState.rect = tryState.rect && tryState.rect.w > 2 ? tryState.rect : null;
-                    tryRefresh();
-                }
+                const d = st().drag; st().drag = null; if (!d || d.moved) return;
+                // toque sin arrastrar: elegir el color de fondo a quitar en este lado
+                const p = pt(e); const g = document.createElement('canvas').getContext('2d');
+                g.canvas.width = c.width; g.canvas.height = c.height; g.drawImage(st().img, 0, 0, c.width, c.height);
+                const px = g.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data;
+                tryState.bg[side] = [px[0], px[1], px[2]]; tryState.cache = {};
+                tryRenderDesigns(); tryRenderTargets();
             });
-        })();
-        // Color de fondo automático: la media de los bordes del recorte.
+        }
         function tryAutoBg(canvas) {
             const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, d = g.getImageData(0, 0, w, h).data;
             let r = 0, gg = 0, b = 0, n = 0;
@@ -7458,40 +7478,37 @@
             for (let y = 0; y < h; y += Math.max(1, h >> 6)) { add(0, y); add(w - 1, y); }
             return n ? [r / n, gg / n, b / n].map(Math.round) : [255, 255, 255];
         }
-        window.tryUseCrop = async function(side) {
-            const im = tryState.img, r = tryState.rect, item = tryItem(tryState.srcKey);
+        window.tryUseCrop = function(side) {
+            const st = tryState.sides[side], im = st.img, r = st.rect, item = tryItem(tryState.srcKey);
             if (!im || !item) return;
-            if (!r || r.w < 8 || r.h < 8) { openConfirmNotice('Primero arrastra sobre la foto para marcar el dibujo que quieres recortar.', () => {}, null, { confirmLabel: 'ENTENDIDO' }); return; }
-            const c = document.getElementById('try-crop-canvas'), k = im.naturalWidth / c.width;
+            if (!r || r.w < 8 || r.h < 8) { openConfirmNotice(`Primero arrastra sobre la foto ${side === 'front' ? 'frontal' : 'trasera'} para marcar el dibujo que quieres recortar.`, () => {}, null, { confirmLabel: 'ENTENDIDO' }); return; }
+            const c = trySideEl(side, 'crop'), k = im.naturalWidth / c.width;
             const out = document.createElement('canvas'); out.width = Math.round(r.w * k); out.height = Math.round(r.h * k);
             const mx = 900; if (out.width > mx || out.height > mx) { const f = mx / Math.max(out.width, out.height); out.width = Math.round(out.width * f); out.height = Math.round(out.height * f); }
             out.getContext('2d').drawImage(im, r.x * k, r.y * k, r.w * k, r.h * k, 0, 0, out.width, out.height);
-            const url = out.toDataURL('image/png');
-            if (side === 'front') item.designFront = url; else item.designBack = url;
-            if (!tryState.bgManual) tryState.bg = tryAutoBg(out);
-            tryState.cache = {};
-            saveDBQuiet();
-            trySetSide(side);
+            item[tryDesignKey(side)] = out.toDataURL('image/png');
+            item[side === 'front' ? 'designFrontImg' : 'designBackImg'] = st.imgIdx;
+            if (!tryState.bg[side]) tryState.bg[side] = tryAutoBg(out);
+            st.rect = null; tryDrawCrop(side);
+            tryState.cache = {}; saveDBQuiet();
             tryRenderDesigns(); tryRenderTargets();
         };
         window.tryRemoveDesign = function(side) {
             const item = tryItem(tryState.srcKey); if (!item) return;
-            if (side === 'front') delete item.designFront; else delete item.designBack;
-            tryState.cache = {}; saveDBQuiet(); tryRenderDesigns(); tryRenderTargets();
+            delete item[tryDesignKey(side)]; tryState.cache = {}; saveDBQuiet(); tryRenderDesigns(); tryRenderTargets();
         };
-        // Diseño procesado (fondo quitado) como canvas, con caché.
         async function tryProcessed(side) {
-            const item = tryItem(tryState.srcKey); const url = item && (side === 'front' ? item.designFront : item.designBack);
+            const item = tryItem(tryState.srcKey), url = item && item[tryDesignKey(side)];
             if (!url) return null;
             const rm = document.getElementById('try-rmbg').checked, tol = +document.getElementById('try-tol').value;
             const im = await tryLoadImg(url);
             const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
             const g = c.getContext('2d'); g.drawImage(im, 0, 0);
-            if (!tryState.bg) tryState.bg = tryAutoBg(c);
-            const key = [side, url.length, rm, tol, tryState.bg.join(',')].join('|');
+            if (!tryState.bg[side]) tryState.bg[side] = tryAutoBg(c);
+            const key = [side, url.length, rm, tol, tryState.bg[side].join(',')].join('|');
             if (tryState.cache[key]) return tryState.cache[key];
             if (rm) {
-                const id = g.getImageData(0, 0, c.width, c.height), d = id.data, [br, bg, bb] = tryState.bg, soft = tol * 0.6;
+                const id = g.getImageData(0, 0, c.width, c.height), d = id.data, [br, bg, bb] = tryState.bg[side], soft = tol * 0.6;
                 for (let i = 0; i < d.length; i += 4) {
                     const dist = Math.sqrt((d[i] - br) ** 2 + (d[i + 1] - bg) ** 2 + (d[i + 2] - bb) ** 2);
                     if (dist < tol) d[i + 3] = 0;
@@ -7504,26 +7521,19 @@
         }
         async function tryRenderDesigns() {
             const item = tryItem(tryState.srcKey);
-            const sw = document.getElementById('try-bg-swatch'); if (sw) sw.style.background = tryState.bg ? `rgb(${tryState.bg.join(',')})` : 'transparent';
-            for (const side of ['front', 'back']) {
-                const box = document.getElementById('try-design-' + side);
-                const has = item && (side === 'front' ? item.designFront : item.designBack);
-                if (!has) { box.innerHTML = '<span class="text-[10px] text-zinc-600 p-2 text-center">Sin recortar</span>'; continue; }
+            for (const [side] of TRY_SIDES) {
+                const box = trySideEl(side, 'result'); if (!box) continue;
+                const sw = trySideEl(side, 'swatch'); if (sw) sw.style.background = tryState.bg[side] ? `rgb(${tryState.bg[side].join(',')})` : 'transparent';
+                if (!item || !item[tryDesignKey(side)]) { box.innerHTML = '<span class="text-[10px] text-zinc-600 p-2 text-center">Sin recortar: arrastra sobre la foto y pulsa ✂️</span>'; continue; }
                 const c = await tryProcessed(side);
-                box.innerHTML = ''; c.className = 'max-w-full max-h-full object-contain'; c.style.width = '100%'; c.style.height = '100%'; c.style.objectFit = 'contain';
-                const wrap = document.createElement('div'); wrap.className = 'relative w-full h-full flex items-center justify-center';
-                const disp = document.createElement('canvas'); disp.width = c.width; disp.height = c.height; disp.getContext('2d').drawImage(c, 0, 0); disp.style.maxWidth = '100%'; disp.style.maxHeight = '100%';
-                wrap.appendChild(disp);
+                const disp = document.createElement('canvas'); disp.width = c.width; disp.height = c.height; disp.getContext('2d').drawImage(c, 0, 0);
+                disp.style.maxWidth = '100%'; disp.style.maxHeight = '100%';
+                box.innerHTML = ''; box.appendChild(disp);
                 const x = document.createElement('button'); x.className = 'del-x-btn absolute top-1 right-1'; x.title = 'Quitar este recorte'; x.textContent = '✕'; x.onclick = () => tryRemoveDesign(side);
-                wrap.appendChild(x); box.appendChild(wrap);
+                box.appendChild(x);
             }
         }
         window.tryRefresh = function() { tryState.cache = {}; tryRenderDesigns(); tryRenderTargets(); };
-        window.trySetSide = function(side) {
-            tryState.side = side;
-            ['front', 'back'].forEach(s => { const b = document.getElementById('try-side-' + s); if (!b) return; b.className = 'px-3 py-1.5 ' + (s === side ? 'bg-pink-400 text-black' : 'text-zinc-400 hover:text-white'); });
-            tryRenderTargets();
-        };
         window.tryRenderPicker = function() {
             const cid = document.getElementById('try-col-select').value, box = document.getElementById('try-picker');
             const items = db[cid] || [];
@@ -7531,17 +7541,22 @@
                 : '<p class="text-zinc-500 text-xs self-center">Esta colección no tiene fotos.</p>';
             box.querySelectorAll('[data-try-pick]').forEach(b => b.onclick = () => {
                 const key = cid + '|' + b.dataset.tryPick, i = tryState.targets.findIndex(t => t.key === key);
-                if (i >= 0) tryState.targets.splice(i, 1); else tryState.targets.push({ key, src: db[cid][+b.dataset.tryPick].src, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.4, s: 0.45 } } });
+                if (i >= 0) tryState.targets.splice(i, 1);
+                else {
+                    const it = db[cid][+b.dataset.tryPick], srcs = [it.src, ...(it.related || [])];
+                    tryState.targets.push({ key, srcs, idx: { front: 0, back: srcs.length > 1 ? 1 : 0 }, img: {}, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.42, s: 0.5 } } });
+                }
                 tryRenderPicker(); tryRenderTargets();
             });
         };
-        async function tryDrawTarget(t, canvas) {
-            const im = t.img || (t.img = await tryLoadImg(t.src));
-            const mx = 700, sc = Math.min(1, mx / Math.max(im.naturalWidth, im.naturalHeight));
+        async function tryDrawTarget(t, side, canvas) {
+            const src = t.srcs[t.idx[side]];
+            if (!t.img[src]) t.img[src] = await tryLoadImg(src);
+            const im = t.img[src], sc = Math.min(1, 700 / Math.max(im.naturalWidth, im.naturalHeight));
             canvas.width = Math.round(im.naturalWidth * sc); canvas.height = Math.round(im.naturalHeight * sc);
             const g = canvas.getContext('2d'); g.drawImage(im, 0, 0, canvas.width, canvas.height);
-            const d = await tryProcessed(tryState.side); if (!d) return;
-            const p = t.pos[tryState.side], w = canvas.width * p.s, h = w * d.height / d.width;
+            const d = await tryProcessed(side); if (!d) return;
+            const p = t.pos[side], w = canvas.width * p.s, h = w * d.height / d.width;
             g.save();
             g.globalAlpha = (+document.getElementById('try-opacity').value) / 100;
             g.globalCompositeOperation = document.getElementById('try-blend').value;
@@ -7550,34 +7565,49 @@
         }
         async function tryRenderTargets() {
             const box = document.getElementById('try-targets'); if (!box) return;
-            const item = tryItem(tryState.srcKey), has = item && (tryState.side === 'front' ? item.designFront : item.designBack);
-            if (!tryState.targets.length) { box.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${has ? 'Elige arriba camisetas de otras colecciones para ver cómo queda el diseño.' : 'Primero recorta el diseño ' + (tryState.side === 'front' ? 'frontal' : 'trasero') + ' a la izquierda y luego elige camisetas arriba.'}</p>`; return; }
+            const item = tryItem(tryState.srcKey), hasAny = item && (item.designFront || item.designBack);
+            if (!tryState.targets.length) { box.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${hasAny ? 'Elige arriba camisetas de otras colecciones para ver cómo quedan los diseños frontal y trasero.' : 'Primero recorta a la izquierda el diseño frontal y el trasero, y luego elige camisetas arriba.'}</p>`; return; }
             box.innerHTML = '';
             for (const t of tryState.targets) {
                 const card = document.createElement('div');
                 card.className = 'bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col';
-                card.innerHTML = `<canvas class="block w-full cursor-move touch-none"></canvas>
-                    <div class="flex items-center gap-2 px-2 py-1.5 border-t border-zinc-800">
-                        <span class="text-[10px] text-zinc-500">Tamaño</span><input type="range" min="8" max="95" class="flex-1 accent-pink-400">
-                        <button data-act="dl" class="text-xs text-zinc-400 hover:text-white" title="Descargar esta prueba">⬇️</button>
+                card.innerHTML = `<div class="grid grid-cols-2 gap-px bg-zinc-800">${TRY_SIDES.map(([side, label]) => `
+                        <div class="bg-zinc-950 flex flex-col" data-side="${side}">
+                            <div class="flex items-center gap-1 px-2 py-1"><span class="text-[10px] font-black text-pink-300 uppercase">${label}</span>
+                                ${t.srcs.length > 1 ? `<button data-act="swap" class="ml-auto text-[11px] text-zinc-400 hover:text-white" title="Cambiar la foto de este lado (${t.srcs.length} fotos)">🔄 ${t.idx[side] + 1}/${t.srcs.length}</button>` : ''}</div>
+                            <canvas class="block w-full cursor-move touch-none"></canvas>
+                            <div class="flex items-center gap-1 px-2 py-1"><span class="text-[9px] text-zinc-500">Tamaño</span><input type="range" min="8" max="95" class="flex-1 min-w-0 accent-pink-400"></div>
+                        </div>`).join('')}</div>
+                    <div class="flex items-center justify-end gap-3 px-2 py-1.5 border-t border-zinc-800">
+                        <button data-act="dl" class="text-xs text-zinc-400 hover:text-white" title="Descargar esta prueba (frontal + trasera)">⬇️ Descargar</button>
                         <button data-act="rm" class="del-x-btn" title="Quitar de la prueba">✕</button>
                     </div>`;
                 box.appendChild(card);
-                const cv = card.querySelector('canvas'), range = card.querySelector('input');
-                range.value = Math.round(t.pos[tryState.side].s * 100);
-                await tryDrawTarget(t, cv);
-                range.oninput = () => { t.pos[tryState.side].s = range.value / 100; tryDrawTarget(t, cv); };
-                cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[tryState.side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); tryDrawTarget(t, cv); }, { passive: false });
-                let drag = null;
-                cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
-                cv.addEventListener('pointermove', e => {
-                    if (!drag) return; const b = cv.getBoundingClientRect(), p = t.pos[tryState.side];
-                    p.x = Math.max(0, Math.min(1, p.x + (e.clientX - drag.x) / b.width)); p.y = Math.max(0, Math.min(1, p.y + (e.clientY - drag.y) / b.height));
-                    drag = { x: e.clientX, y: e.clientY }; tryDrawTarget(t, cv);
-                });
-                cv.addEventListener('pointerup', () => { drag = null; });
+                for (const [side] of TRY_SIDES) {
+                    const el = card.querySelector(`[data-side="${side}"]`), cv = el.querySelector('canvas'), range = el.querySelector('input');
+                    range.value = Math.round(t.pos[side].s * 100);
+                    await tryDrawTarget(t, side, cv);
+                    range.oninput = () => { t.pos[side].s = range.value / 100; tryDrawTarget(t, side, cv); };
+                    cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); tryDrawTarget(t, side, cv); }, { passive: false });
+                    let drag = null;
+                    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+                    cv.addEventListener('pointermove', e => {
+                        if (!drag) return; const b = cv.getBoundingClientRect(), p = t.pos[side];
+                        p.x = Math.max(0, Math.min(1, p.x + (e.clientX - drag.x) / b.width)); p.y = Math.max(0, Math.min(1, p.y + (e.clientY - drag.y) / b.height));
+                        drag = { x: e.clientX, y: e.clientY }; tryDrawTarget(t, side, cv);
+                    });
+                    cv.addEventListener('pointerup', () => { drag = null; });
+                    const sw = el.querySelector('[data-act=swap]');
+                    if (sw) sw.onclick = () => { t.idx[side] = (t.idx[side] + 1) % t.srcs.length; sw.textContent = `🔄 ${t.idx[side] + 1}/${t.srcs.length}`; tryDrawTarget(t, side, cv); };
+                }
                 card.querySelector('[data-act=rm]').onclick = () => { tryState.targets = tryState.targets.filter(x => x !== t); tryRenderPicker(); tryRenderTargets(); };
-                card.querySelector('[data-act=dl]').onclick = () => cv.toBlob(b => saveFileUniversal(`prueba_diseno_${tryState.side === 'front' ? 'frontal' : 'trasero'}_${Date.now()}.png`, b), 'image/png');
+                card.querySelector('[data-act=dl]').onclick = () => {
+                    const cvs = [...card.querySelectorAll('canvas')], hh = Math.max(...cvs.map(c => c.height));
+                    const out = document.createElement('canvas'); out.width = cvs.reduce((a, c) => a + c.width, 0) + 20; out.height = hh;
+                    const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, out.width, out.height);
+                    let x = 0; cvs.forEach(c => { g.drawImage(c, x, (hh - c.height) / 2); x += c.width + 20; });
+                    out.toBlob(b => saveFileUniversal(`prueba_diseno_${Date.now()}.png`, b), 'image/png');
+                };
             }
         }
 
