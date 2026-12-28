@@ -1,4 +1,4 @@
-/* zenvyx-sync v1.3 — sincronización privada entre dispositivos (Supabase). Copiar tal cual en cada web. */
+/* zenvyx-sync v1.4 — sincronización privada entre dispositivos (Supabase). Copiar tal cual en cada web. */
 (function () {
   const SB_URL = 'https://snziqtlsxrbuujjspicy.supabase.co';
   const SB_KEY = 'sb_publishable_GkCahDyMe8b1MPA2keA6Lw_t6CSwBCM';
@@ -280,10 +280,32 @@
     }).then(() => syncNow());
   }
 
+  // Une dos versiones del mismo registro sin perder nada: objetos -> todas las claves (si ambas tienen valor gana la
+  // de este dispositivo), listas -> todos los elementos de las dos (los objetos con el mismo id/_sid se unen).
+  function mergeData(a, b) {
+    if (Array.isArray(a) && Array.isArray(b)) {
+      const keyOf = (x) => (x && typeof x === 'object') ? String(x.id != null ? 'id:' + x.id : x._sid != null ? 'sid:' + x._sid : JSON.stringify(x)) : JSON.stringify(x);
+      const out = a.slice(); const idx = new Map(a.map((x, i) => [keyOf(x), i]));
+      for (const x of b) {
+        const kk = keyOf(x);
+        if (idx.has(kk)) { const i = idx.get(kk); if (x && typeof x === 'object' && out[i] && typeof out[i] === 'object') out[i] = mergeData(out[i], x); }
+        else { idx.set(kk, out.length); out.push(x); }
+      }
+      return out;
+    }
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+      const out = { ...b };
+      for (const kk of Object.keys(a)) out[kk] = (kk in b) ? mergeData(a[kk], b[kk]) : a[kk];
+      return out;
+    }
+    if (a === undefined || a === null || a === '') return b;
+    return a;
+  }
+
   // Resuelve TODOS los conflictos de una vez: una sola lectura de la nube y una sola sincronización al final
   // (antes se descargaba la nube entera una vez por cada elemento, y con muchos no terminaba nunca).
   function resolveAll(keep) {
-    if (keep !== 'local' && keep !== 'server') return Promise.reject(new Error('keep debe ser "local" o "server"'));
+    if (keep !== 'local' && keep !== 'server' && keep !== 'merge') return Promise.reject(new Error('keep debe ser "local", "server" o "merge"'));
     return serialize(async () => {
       const list = Object.values(conflictMap());
       if (!list.length || !user) return;
@@ -295,6 +317,24 @@
       chk();
       const keys = list.map((c) => rk(c.collection, String(c.id)));
       const changes = [];
+      const merged = {};
+      if (keep === 'merge') {
+        // "Sincronizar todas": se unen las dos versiones (nada se pierde) y la unión se sube.
+        const q0 = load(k('queue'), {});
+        keys.forEach((key, i) => {
+          const c = list[i], srv = remote.get(key); if (!srv) return;
+          const loc = q0[key] || c.local || {};
+          let data, deleted = false;
+          if (loc.deleted && srv.deleted) { data = srv.data; deleted = true; }
+          else if (loc.deleted) data = srv.data;
+          else if (srv.deleted) data = loc.data;
+          else data = mergeData(loc.data, srv.data);
+          changes.push({ collection: c.collection, id: String(c.id), data, deleted });
+          merged[key] = { collection: c.collection, id: String(c.id), data, deleted, ts: Date.now() };
+        });
+        await emit(changes);
+        chk();
+      }
       if (keep === 'server') {
         keys.forEach((key, i) => {
           const srv = remote.get(key);
@@ -310,6 +350,7 @@
         const srv = remote.get(key);
         if (srv) revs[key] = srv.rev; else delete revs[key];
         if (keep === 'server' && srv) delete q[key];
+        if (keep === 'merge' && merged[key]) q[key] = merged[key];
         delete map[key];
       });
       save(k('revs'), revs); save(k('queue'), q); save(k('conflicts'), map);
@@ -420,7 +461,9 @@
       <div style="opacity:.7;font-size:12px;margin-bottom:12px">${esc(user.email || '')}${n ? ` · ${n} cambios esperando subir` : ''}</div>
       ${accountMsg}
       ${status === 'error' && lastError ? `<div style="color:#fca5a5;font-size:12px;margin-bottom:8px">Motivo: ${esc(lastError)}</div>` : ''}
-      ${conflicts.length ? `<div style="font-size:12px">El mismo elemento se cambió aquí y en otro dispositivo. Elige cuál conservar (la otra versión no se borra hasta que elijas):</div>${list}
+      ${conflicts.length ? `<div style="font-size:12px">El mismo elemento se cambió aquí y en otro dispositivo. Elige cuál conservar (la otra versión no se borra hasta que elijas):</div>
+        <button data-f="allMerge" style="${btnCss(true)}">🔄 Sincronizar todas (${conflicts.length}) · unir las dos versiones</button>
+        <div style="opacity:.6;font-size:11px;margin-top:4px">Junta lo de este dispositivo y lo de la nube en cada elemento, sin perder nada.</div>${list}
         <button data-f="allLocal" style="${btnCss(false)}">Todas: las de este dispositivo</button>
         <button data-f="allServer" style="${btnCss(false)}">Todas: las de la nube</button>` : ''}
       <button data-f="now" style="${btnCss(true)}">Sincronizar ahora</button>
@@ -430,6 +473,7 @@
       b.onclick = () => { const c = conflicts[+b.dataset.c]; run(resolveConflict(c.collection, c.id, b.dataset.keep)); };
     });
     const all = (f, keep) => { const b = m.querySelector(`[data-f="${f}"]`); if (b) b.onclick = () => run(resolveAll(keep)); };
+    all('allMerge', 'merge');
     all('allLocal', 'local');
     all('allServer', 'server');
     m.querySelector('[data-f="now"]').onclick = () => run(syncNow());
@@ -494,7 +538,7 @@
     put: (collection, id, data) => enqueue(collection, id, data, false),
     del: (collection, id) => enqueue(collection, id, null, true),
     syncNow,
-    resolveConflict, resolveAll,
+    resolveConflict, resolveAll, mergeData,
     putBlob, getBlob, delBlob,
     conflicts: () => Object.values(conflictMap()),
     get user() { return user; },

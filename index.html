@@ -814,7 +814,7 @@
         </div>
     </div>
 
-    <script src="zenvyx-sync.js?v=1.3"></script>
+    <script src="zenvyx-sync.js?v=1.4"></script>
     <script>
         localforage.config({ name: 'WishlistApp', storeName: 'images_db' });
 
@@ -2051,6 +2051,8 @@
                         if (pedidosProveedores.includes(newName)) pedidosProveedores.splice(idx, 1);
                         else pedidosProveedores[idx] = newName;
                         pedidosArchivo.forEach(p => { if (p.proveedor === targetId) p.proveedor = newName; });
+                        const fr = proveedoresFichas.find(f => provNorm(f.nombre) === provNorm(targetId));
+                        if (fr) { fr.nombre = newName; try { localStorage.setItem('proveedores_fichas_v1', JSON.stringify(proveedoresFichas)); } catch (e) {} }
                         saveProveedores(); savePedidosArchivo(); renderProveedoresChips(); renderPedidosTab();
                     }
                 }
@@ -7297,7 +7299,7 @@
         }
         async function savePedidosArchivo() { try { await localforage.setItem('pedidos_archivo_v1', pedidosArchivo); } catch (e) {} zsTouch(); }
         function saveClientes() { try { localStorage.setItem('pedidos_clientes_v1', JSON.stringify(pedidosClientes)); } catch (e) {} mirrorSettings(); }
-        function saveProveedores() { try { localStorage.setItem('pedidos_proveedores_v1', JSON.stringify(pedidosProveedores)); } catch (e) {} mirrorSettings(); }
+        function saveProveedores() { try { localStorage.setItem('pedidos_proveedores_v1', JSON.stringify(pedidosProveedores)); } catch (e) {} mirrorSettings(); provLinkSync(); }
 
         // Tabla de precios por cliente: consulta/edición rápida desde "Crear Pedido" (botón 💰), independiente
         // de la hoja en sí - solo un chuletario de referencia, no afecta a ninguna fila/precio de la plantilla.
@@ -7664,7 +7666,75 @@
         const PROV_PRECIOS_CAMPOS = PROV_PRECIO_SECCIONES.flatMap(x => x.campos);
         const PROV_OTROS_SUGERENCIAS = ['Correo de contacto', 'Enlace Yupoo', 'Contraseña Yupoo', 'Telegram', 'Instagram', 'Web'];
         const provIsSecret = label => /contrase|password|clave|pass\b/i.test(label || '');
-        function saveProveedoresFichas() { try { localStorage.setItem('proveedores_fichas_v1', JSON.stringify(proveedoresFichas)); } catch (e) {} mirrorSettings(); }
+        function saveProveedoresFichas() { try { localStorage.setItem('proveedores_fichas_v1', JSON.stringify(proveedoresFichas)); } catch (e) {} mirrorSettings(); provLinkSync(); }
+        // ---- Enlace Proveedores (fichas) ⇄ proveedores de Pedidos: la misma lista en los dos sitios. ----
+        // Se emparejan por nombre (sin mayúsculas/espacios). Un nombre de Pedidos sin ficha crea una ficha con id fijo
+        // (prov-n-<nombre>) para que dos dispositivos no creen fichas duplicadas; una ficha con nombre que no está en
+        // Pedidos se añade allí; dos fichas con el mismo nombre se unen (sin perder datos); y el orden es el mismo.
+        const provNorm = n => String(n || '').trim().replace(/\s+/g, ' ').toUpperCase();
+        let _provLinking = false;
+        function provMergeFicha(into, f) {
+            ['whatsapp', 'envioGratisCada', 'notas'].forEach(k => { if (!String(into[k] || '').trim() && String(f[k] || '').trim()) into[k] = f[k]; });
+            into.paypals = [...new Set([...(into.paypals || []), ...(f.paypals || [])].filter(Boolean))];
+            const seen = new Set((into.otros || []).map(o => JSON.stringify(o)));
+            into.otros = [...(into.otros || []), ...(f.otros || []).filter(o => !seen.has(JSON.stringify(o)))];
+            into.precios = { ...(f.precios || {}), ...(into.precios || {}) };
+            Object.keys(f.precios || {}).forEach(k => { if (!String(into.precios[k] || '').trim()) into.precios[k] = f.precios[k]; });
+        }
+        function provLinkReconcile() {
+            let fChanged = false, pChanged = false;
+            const byName = new Map(), out = [];
+            proveedoresFichas.forEach(f => {
+                if (!f) return;
+                const n = provNorm(f.nombre);
+                if (n && byName.has(n)) { provMergeFicha(byName.get(n), f); fChanged = true; return; }
+                if (n) byName.set(n, f);
+                out.push(f);
+            });
+            // nombres repetidos en Pedidos (misma escritura salvo mayúsculas/espacios): uno solo
+            const pSeen = new Set(), pOut = [];
+            pedidosProveedores.forEach(x => { const n = provNorm(x); if (!n || pSeen.has(n)) { pChanged = true; return; } pSeen.add(n); pOut.push(x); });
+            pOut.forEach(name => {
+                const n = provNorm(name);
+                if (!byName.has(n)) {
+                    const f = { id: 'prov-n-' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), nombre: name };
+                    byName.set(n, f); out.push(f); fChanged = true;
+                }
+            });
+            out.forEach(f => { const n = provNorm(f.nombre); if (n && !pSeen.has(n)) { pSeen.add(n); pOut.push(n); pChanged = true; } });
+            const order = new Map(pOut.map((x, i) => [provNorm(x), i]));
+            const named = out.filter(f => provNorm(f.nombre)).sort((a, b) => order.get(provNorm(a.nombre)) - order.get(provNorm(b.nombre)));
+            const sorted = [...named, ...out.filter(f => !provNorm(f.nombre))];
+            if (sorted.length !== proveedoresFichas.length || sorted.some((f, i) => f !== proveedoresFichas[i])) fChanged = true;
+            if (fChanged) proveedoresFichas = sorted;
+            if (pChanged) pedidosProveedores = pOut;
+            return fChanged || pChanged;
+        }
+        function provLinkSync() {
+            if (_provLinking) return false;
+            _provLinking = true;
+            try {
+                if (!provLinkReconcile()) return false;
+                try { localStorage.setItem('proveedores_fichas_v1', JSON.stringify(proveedoresFichas)); } catch (e) {}
+                try { localStorage.setItem('pedidos_proveedores_v1', JSON.stringify(pedidosProveedores)); } catch (e) {}
+                mirrorSettings();
+                try { renderProveedoresChips(); } catch (e) {}
+                try { if (!document.getElementById('view-proveedores').classList.contains('hidden')) renderProveedoresFichas(); } catch (e) {}
+                return true;
+            } finally { _provLinking = false; }
+        }
+        // Cambiar el nombre de un proveedor en un sitio lo cambia en el otro (y en los pedidos guardados que lo usan).
+        function provRenameEverywhere(oldName, newName) {
+            const o = provNorm(oldName), n = provNorm(newName);
+            if (!o || o === n) return;
+            if (n) {
+                const i = pedidosProveedores.findIndex(x => provNorm(x) === o);
+                if (i !== -1) { if (pedidosProveedores.some(x => provNorm(x) === n)) pedidosProveedores.splice(i, 1); else pedidosProveedores[i] = n; }
+                let ch = false; pedidosArchivo.forEach(p => { if (provNorm(p.proveedor) === o) { p.proveedor = n; ch = true; } });
+                if (ch) savePedidosArchivo();
+            } else pedidosProveedores = pedidosProveedores.filter(x => provNorm(x) !== o);
+            try { localStorage.setItem('pedidos_proveedores_v1', JSON.stringify(pedidosProveedores)); } catch (e) {}
+        }
         let provEditingId = null;
         window.renderProveedoresFichas = function() {
             const list = document.getElementById('prov-list'); if (!list) return;
@@ -7767,29 +7837,38 @@
                 notas: document.getElementById('prov-f-notas').value.trim(),
             };
             const existing = provEditingId && proveedoresFichas.find(x => x.id === provEditingId);
+            if (existing && provNorm(existing.nombre) !== provNorm(data.nombre)) provRenameEverywhere(existing.nombre, data.nombre);
             if (existing) Object.assign(existing, data);
             else proveedoresFichas.push({ id: 'prov-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...data });
             saveProveedoresFichas(); closeProvEditor(); renderProveedoresFichas();
         };
         window.deleteProvFicha = function(id) {
             const f = proveedoresFichas.find(x => x.id === id); if (!f) return;
-            openConfirmDelete(`¿Eliminar la ficha «${f.nombre || 'Sin nombre'}»?`, () => {
+            openConfirmDelete(`¿Eliminar la ficha «${f.nombre || 'Sin nombre'}»? También se quitará de la lista de proveedores de Pedidos (los pedidos ya asignados conservan el nombre).`, () => {
                 proveedoresFichas = proveedoresFichas.filter(x => x.id !== id);
+                const n = provNorm(f.nombre);
+                if (n) { pedidosProveedores = pedidosProveedores.filter(x => provNorm(x) !== n); if (pedidosFilterProveedor && provNorm(pedidosFilterProveedor) === n) pedidosFilterProveedor = null; try { localStorage.setItem('pedidos_proveedores_v1', JSON.stringify(pedidosProveedores)); } catch (e) {} try { renderPedidosTab(); } catch (e) {} }
                 saveProveedoresFichas(); renderProveedoresFichas();
             });
         };
         window.moveProvFicha = function(i, dir) {
             const j = i + dir; if (j < 0 || j >= proveedoresFichas.length) return;
             const [m] = proveedoresFichas.splice(i, 1); proveedoresFichas.splice(j, 0, m);
-            saveProveedoresFichas(); renderProveedoresFichas();
+            provOrderFromFichas(); saveProveedoresFichas(); renderProveedoresFichas();
         };
+        function provOrderFromFichas() {
+            const names = proveedoresFichas.map(f => provNorm(f.nombre)).filter(Boolean);
+            const rest = pedidosProveedores.filter(x => !names.includes(provNorm(x)));
+            pedidosProveedores = [...names.map(n => pedidosProveedores.find(x => provNorm(x) === n) || n), ...rest];
+            try { localStorage.setItem('pedidos_proveedores_v1', JSON.stringify(pedidosProveedores)); } catch (e) {}
+        }
         let provDragIdx = null;
         window.provDragStart = function(e, i) { provDragIdx = i; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'prov'); } catch (x) {} };
         window.provDragOver = function(e) { if (provDragIdx === null) return; e.preventDefault(); e.currentTarget.classList.add('ring-2', 'ring-violet-400'); };
         window.provDrop = function(e, i) {
             if (provDragIdx === null) return; e.preventDefault();
             const from = provDragIdx; provDragIdx = null;
-            if (from !== i) { const [m] = proveedoresFichas.splice(from, 1); proveedoresFichas.splice(i, 0, m); saveProveedoresFichas(); }
+            if (from !== i) { const [m] = proveedoresFichas.splice(from, 1); proveedoresFichas.splice(i, 0, m); provOrderFromFichas(); saveProveedoresFichas(); }
             renderProveedoresFichas();
         };
 
@@ -7895,8 +7974,12 @@
             }).join('');
         }
         window.removePedidoProveedor = function(name) {
-            openConfirmDelete('¿Quitar "' + name + '" de la lista de proveedores? Los pedidos ya asignados a este proveedor mantendrán el nombre guardado.', () => {
+            const ficha = proveedoresFichas.find(f => provNorm(f.nombre) === provNorm(name));
+            const conDatos = ficha && (ficha.whatsapp || (ficha.paypals || []).length || Object.keys(ficha.precios || {}).length || (ficha.otros || []).length || ficha.notas);
+            openConfirmDelete('¿Quitar "' + name + '" de la lista de proveedores? Los pedidos ya asignados a este proveedor mantendrán el nombre guardado.' + (conDatos ? ' También se eliminará su ficha de la pestaña 🏭 Proveedores (con sus datos de contacto y precios).' : ''), () => {
                 pedidosProveedores = pedidosProveedores.filter(c => c !== name);
+                proveedoresFichas = proveedoresFichas.filter(f => provNorm(f.nombre) !== provNorm(name));
+                try { localStorage.setItem('proveedores_fichas_v1', JSON.stringify(proveedoresFichas)); } catch (e) {}
                 if (pedidosFilterProveedor === name) pedidosFilterProveedor = null;
                 saveProveedores(); renderProveedoresChips(); renderPedidosTab();
             });
@@ -8909,6 +8992,7 @@
                 zsSetState(next);
                 zsSnapshot = candidate;
                 zsFirstMerge = false;
+                try { provLinkSync(); } catch (e) { console.warn('[proveedores] enlace', e); }
                 init(); pInit(); renderOrderSheetsBar(); renderOrderTable(); renderClientesChips(); renderProveedoresChips(); renderPedidosTab(); renderMorosos();
                 zsTouch();
             });
@@ -9026,6 +9110,7 @@
                 // Se recargó algo que faltaba en localStorage pero seguía en el espejo: se recarga una sola vez para pintarlo todo.
                 try { if (!sessionStorage.getItem('settings_recovered_reload')) { sessionStorage.setItem('settings_recovered_reload', '1'); location.reload(); return; } } catch (e) {}
             }
+            try { provLinkSync(); } catch (e) { console.warn('[proveedores] enlace', e); }
             let savedTab = 'wishlist';
             try { savedTab = localStorage.getItem('wishlist_active_tab') || 'wishlist'; } catch (e) {}
             switchTab(savedTab);
