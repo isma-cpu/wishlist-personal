@@ -449,8 +449,12 @@
                 <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Correo(s) de PayPal</label>
                     <div id="prov-f-paypals" class="space-y-2"></div>
                     <button onclick="provAddPaypalInput('')" class="mt-2 text-xs text-violet-300 hover:text-white cursor-pointer">➕ Añadir otro correo de PayPal</button></div>
+                <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Otros (correos de contacto, enlaces y contraseñas de Yupoo…)</label>
+                    <div id="prov-f-otros" class="space-y-2"></div>
+                    <datalist id="prov-otros-sugerencias"></datalist>
+                    <button onclick="provAddOtroInput('', '')" class="mt-2 px-3 py-1 text-xs text-violet-300 border border-violet-400/40 rounded-full hover:bg-violet-400 hover:text-black cursor-pointer">➕ Otros</button></div>
                 <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Precios</label>
-                    <div id="prov-f-precios" class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 mt-1"></div></div>
+                    <div id="prov-f-precios" class="mt-1 space-y-3"></div></div>
                 <div class="flex items-center justify-between gap-2 border-t border-zinc-800 pt-3">
                     <label class="text-xs text-zinc-300 uppercase flex-1">Envío gratis cada</label>
                     <div class="flex items-center gap-1.5 shrink-0">
@@ -628,8 +632,12 @@
                 <h3 class="text-lg font-black tracking-wider text-emerald-400 uppercase">💰 Tabla de precios</h3>
                 <button onclick="closePreciosClienteModal()" class="text-zinc-500 hover:text-white text-3xl leading-none cursor-pointer">&times;</button>
             </div>
+            <div class="flex rounded-full border border-zinc-700 overflow-hidden text-xs font-bold mb-3">
+                <button id="precios-modo-cliente" onclick="setPreciosModo('cliente')" class="flex-1 px-3 py-1.5">👤 Cliente</button>
+                <button id="precios-modo-proveedor" onclick="setPreciosModo('proveedor')" class="flex-1 px-3 py-1.5">🏭 Proveedores</button>
+            </div>
             <div class="mb-4">
-                <label class="text-[10px] text-zinc-500 uppercase block mb-1">Cliente</label>
+                <label id="precios-cliente-label" class="text-[10px] text-zinc-500 uppercase block mb-1">Cliente</label>
                 <select id="precios-cliente-select" onchange="loadPreciosClienteForm()" class="w-full bg-black border border-zinc-700 text-white px-3 py-2 text-sm rounded-full focus:outline-none focus:border-emerald-400"></select>
             </div>
             <div id="precios-cliente-empty" class="hidden text-xs text-zinc-500">Todavía no tienes ningún cliente - añade uno primero en la pestaña "📑 Pedidos".</div>
@@ -7309,21 +7317,37 @@
             { key: 'personalizacion', label: 'PERSONALIZACIÓN' },
         ];
         function savePreciosClientes() { try { localStorage.setItem('pedidos_precios_clientes_v1', JSON.stringify(pedidosPreciosClientes)); } catch (e) {} mirrorSettings(); }
+        // Modo "cliente" (precios por cliente, como siempre) o "proveedor": los mismos precios de las fichas de la pestaña
+        // 🏭 Proveedores - lo que se cambia aquí se cambia en la ficha y al revés (es el mismo dato).
+        let preciosModo = 'cliente';
+        try { if (localStorage.getItem('precios_tabla_modo_v1') === 'proveedor') preciosModo = 'proveedor'; } catch (e) {}
+        window.setPreciosModo = function(m) {
+            preciosModo = m === 'proveedor' ? 'proveedor' : 'cliente';
+            try { localStorage.setItem('precios_tabla_modo_v1', preciosModo); } catch (e) {}
+            openPreciosClienteModal();
+        };
         window.openPreciosClienteModal = function(event) {
             if (event) event.stopPropagation();
             const sel = document.getElementById('precios-cliente-select');
             const empty = document.getElementById('precios-cliente-empty');
             const fields = document.getElementById('precios-cliente-fields');
-            if (!pedidosClientes.length) {
+            const prov = preciosModo === 'proveedor';
+            ['cliente', 'proveedor'].forEach(m => { const b = document.getElementById('precios-modo-' + m); if (b) b.className = 'flex-1 px-3 py-1.5 ' + ((m === 'proveedor') === prov ? 'bg-emerald-400 text-black' : 'text-zinc-400 hover:text-white'); });
+            document.getElementById('precios-cliente-label').textContent = prov ? 'Proveedor' : 'Cliente';
+            const opts = prov ? proveedoresFichas.map(f => [f.id, f.nombre || 'Sin nombre']) : pedidosClientes.map(c => [c, c]);
+            if (!opts.length) {
                 sel.innerHTML = '';
                 sel.classList.add('hidden');
+                empty.textContent = prov ? 'Todavía no tienes ninguna ficha de proveedor - créala en la pestaña "🏭 Proveedores".' : 'Todavía no tienes ningún cliente - añade uno primero en la pestaña "📑 Pedidos".';
                 empty.classList.remove('hidden');
                 fields.classList.add('hidden');
             } else {
+                const prev = sel.value;
                 sel.classList.remove('hidden');
                 empty.classList.add('hidden');
                 fields.classList.remove('hidden');
-                sel.innerHTML = pedidosClientes.map(c => `<option value="${escAttr(c)}">${escapeHtml(c)}</option>`).join('');
+                sel.innerHTML = opts.map(([v, n]) => `<option value="${escAttr(v)}">${escapeHtml(n)}</option>`).join('');
+                if (opts.some(([v]) => v === prev)) sel.value = prev;
                 renderPreciosClienteFields();
                 loadPreciosClienteForm();
             }
@@ -7336,32 +7360,48 @@
         };
         function renderPreciosClienteFields() {
             const el = document.getElementById('precios-cliente-fields');
-            el.innerHTML = PRECIOS_CAMPOS.map(f => `
+            const row = f => `
                 <div class="flex items-center justify-between gap-2">
                     <label class="text-xs text-zinc-300 uppercase flex-1">${f.label}</label>
                     <input type="text" data-precio-key="${f.key}" oninput="savePrecioClienteField('${f.key}', this.value)" placeholder="—" class="w-24 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-emerald-400/30 focus:outline-none focus:border-emerald-400">
-                </div>`).join('') + `
+                </div>`;
+            const extra = (label, key, unit) => `
                 <div class="border-t border-zinc-800 my-3"></div>
                 <div class="flex items-center justify-between gap-2">
-                    <label class="text-xs text-zinc-300 uppercase flex-1">Incluye 1 camiseta gratis cada</label>
+                    <label class="text-xs text-zinc-300 uppercase flex-1">${label}</label>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <input type="text" data-precio-key="gratisCada" oninput="savePrecioClienteField('gratisCada', this.value)" placeholder="X" class="w-14 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-emerald-400/30 focus:outline-none focus:border-emerald-400">
-                        <span class="text-[10px] text-zinc-500 uppercase whitespace-nowrap">pedidos</span>
+                        <input type="text" data-precio-key="${key}" oninput="savePrecioClienteField('${key}', this.value)" placeholder="X" class="w-14 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-emerald-400/30 focus:outline-none focus:border-emerald-400">
+                        <span class="text-[10px] text-zinc-500 uppercase whitespace-nowrap">${unit}</span>
                     </div>
                 </div>`;
+            if (preciosModo === 'proveedor') {
+                el.innerHTML = PROV_PRECIO_SECCIONES.map(sec => `<div class="text-[10px] text-emerald-400 uppercase tracking-widest font-bold pt-2">${sec.title}</div>` + sec.campos.map(row).join('')).join('')
+                    + extra('Envío gratis cada', 'envioGratisCada', 'productos');
+            } else {
+                el.innerHTML = PRECIOS_CAMPOS.map(row).join('') + extra('Incluye 1 camiseta gratis cada', 'gratisCada', 'pedidos');
+            }
         }
         window.loadPreciosClienteForm = function() {
-            const cliente = document.getElementById('precios-cliente-select').value;
-            const data = pedidosPreciosClientes[cliente] || {};
+            const v = document.getElementById('precios-cliente-select').value;
+            let data;
+            if (preciosModo === 'proveedor') { const f = proveedoresFichas.find(x => x.id === v) || {}; data = { ...(f.precios || {}), envioGratisCada: f.envioGratisCada || '' }; }
+            else data = pedidosPreciosClientes[v] || {};
             document.querySelectorAll('#precios-cliente-fields [data-precio-key]').forEach(inp => {
                 inp.value = data[inp.dataset.precioKey] || '';
             });
         };
         window.savePrecioClienteField = function(key, value) {
-            const cliente = document.getElementById('precios-cliente-select').value;
-            if (!cliente) return;
-            if (!pedidosPreciosClientes[cliente]) pedidosPreciosClientes[cliente] = {};
-            pedidosPreciosClientes[cliente][key] = value;
+            const v = document.getElementById('precios-cliente-select').value;
+            if (!v) return;
+            if (preciosModo === 'proveedor') {
+                const f = proveedoresFichas.find(x => x.id === v); if (!f) return;
+                if (key === 'envioGratisCada') f.envioGratisCada = value.trim();
+                else { if (!f.precios) f.precios = {}; if (value.trim()) f.precios[key] = value.trim(); else delete f.precios[key]; }
+                saveProveedoresFichas();
+                return;
+            }
+            if (!pedidosPreciosClientes[v]) pedidosPreciosClientes[v] = {};
+            pedidosPreciosClientes[v][key] = value;
             savePreciosClientes();
         };
 
@@ -7614,7 +7654,16 @@
         // ============ PESTAÑA PROVEEDORES: fichas (contacto, PayPal, precios). Independiente de los proveedores de los pedidos. ============
         let proveedoresFichas = [];
         try { const raw = JSON.parse(localStorage.getItem('proveedores_fichas_v1') || '[]'); if (Array.isArray(raw)) proveedoresFichas = raw; } catch (e) {}
-        const PROV_PRECIOS_CAMPOS = [...PRECIOS_CAMPOS, { key: 'gorras', label: 'GORRAS' }, { key: 'balaclava', label: 'BALACLAVA' }, { key: 'zapatos', label: 'ZAPATOS' }];
+        const _pc = k => PRECIOS_CAMPOS.find(c => c.key === k);
+        const PROV_PRECIO_SECCIONES = [
+            { title: 'Ropa', campos: [_pc('fan'), _pc('player'), { key: 'fanML', label: 'FAN MANGA LARGA' }, { key: 'playerML', label: 'PLAYER MANGA LARGA' }, { key: 'retroML', label: 'RETRO MANGA LARGA' },
+                ...PRECIOS_CAMPOS.filter(c => !['fan', 'player', 'parche', 'personalizacion'].includes(c.key))] },
+            { title: 'Personalización y parche', campos: [_pc('personalizacion'), _pc('parche')] },
+            { title: 'Gorras, balaclava y calzado', campos: [{ key: 'gorras', label: 'GORRAS' }, { key: 'balaclava', label: 'BALACLAVA' }, { key: 'zapatos', label: 'ZAPATOS' }, { key: 'botas', label: 'BOTAS' }] },
+        ];
+        const PROV_PRECIOS_CAMPOS = PROV_PRECIO_SECCIONES.flatMap(x => x.campos);
+        const PROV_OTROS_SUGERENCIAS = ['Correo de contacto', 'Enlace Yupoo', 'Contraseña Yupoo', 'Telegram', 'Instagram', 'Web'];
+        const provIsSecret = label => /contrase|password|clave|pass\b/i.test(label || '');
         function saveProveedoresFichas() { try { localStorage.setItem('proveedores_fichas_v1', JSON.stringify(proveedoresFichas)); } catch (e) {} mirrorSettings(); }
         let provEditingId = null;
         window.renderProveedoresFichas = function() {
@@ -7626,7 +7675,16 @@
             if (!shown.length) { list.innerHTML = '<p class="text-zinc-500 text-sm col-span-full">Ninguna ficha coincide con la búsqueda.</p>'; return; }
             list.innerHTML = shown.map(({ f, i }) => {
                 const wa = String(f.whatsapp || '').replace(/[^\d]/g, '');
-                const precios = PROV_PRECIOS_CAMPOS.filter(c => f.precios && String(f.precios[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(f.precios[c.key])}</span></div>`).join('');
+                const precios = PROV_PRECIO_SECCIONES.map(sec => {
+                    const rows = sec.campos.filter(c => f.precios && String(f.precios[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(f.precios[c.key])}</span></div>`).join('');
+                    return rows ? `<div class="text-[9px] text-violet-300 uppercase tracking-widest font-bold pt-1">${sec.title}</div>${rows}` : '';
+                }).join('');
+                const otros = (f.otros || []).filter(o => o && String(o.valor || '').trim()).map(o => {
+                    const val = String(o.valor).trim(), secret = provIsSecret(o.etiqueta), isUrl = /^https?:\/\//i.test(val);
+                    const shown = secret ? `<span data-secret="${escAttr(val)}" class="text-white font-mono">••••••</span><button onclick="const s=this.previousElementSibling;s.textContent=s.textContent==='••••••'?s.dataset.secret:'••••••'" class="text-[10px] text-zinc-500 hover:text-white shrink-0" title="Mostrar/ocultar">👁</button>`
+                        : isUrl ? `<a href="${escAttr(val)}" target="_blank" rel="noopener" class="text-sky-400 hover:text-sky-300 truncate">${escapeHtml(val)}</a>` : `<span class="text-white truncate">${escapeHtml(val)}</span>`;
+                    return `<div class="flex items-center gap-2 text-xs min-w-0"><span class="text-zinc-500 shrink-0">${escapeHtml(o.etiqueta || 'Otro')}:</span>${shown}<button onclick="provCopy(this, '${escAttr(val).replace(/'/g, '&#39;')}')" class="text-[10px] text-zinc-500 hover:text-white shrink-0" title="Copiar">📋</button></div>`;
+                }).join('');
                 return `<div class="neon-card-green rounded-2xl p-4 flex flex-col gap-2 border border-violet-400/30" draggable="${q ? 'false' : 'true'}" ondragstart="provDragStart(event, ${i})" ondragover="provDragOver(event)" ondragleave="this.classList.remove('ring-2','ring-violet-400')" ondrop="provDrop(event, ${i})">
                     <div class="flex items-center gap-2">
                         <span class="text-zinc-600 cursor-grab ${q ? 'hidden' : ''}" title="Arrastra para ordenar">⠿</span>
@@ -7638,6 +7696,7 @@
                     </div>
                     ${f.whatsapp ? `<a href="https://wa.me/${wa}" target="_blank" rel="noopener" class="text-sm text-emerald-400 hover:text-emerald-300 font-bold">💬 ${escapeHtml(f.whatsapp)}</a>` : ''}
                     ${(f.paypals || []).filter(Boolean).map(m => `<div class="flex items-center gap-2 text-sm"><span class="text-sky-400 truncate">💳 ${escapeHtml(m)}</span><button onclick="provCopy(this, '${escAttr(m).replace(/'/g, '&#39;')}')" class="text-[10px] text-zinc-500 hover:text-white shrink-0" title="Copiar">📋</button></div>`).join('')}
+                    ${otros ? `<div class="space-y-1 border-t border-zinc-800 pt-2">${otros}</div>` : ''}
                     ${precios ? `<div class="text-xs space-y-0.5 mt-1 border-t border-zinc-800 pt-2">${precios}</div>` : ''}
                     ${String(f.envioGratisCada || '').trim() ? `<div class="text-xs text-violet-300 font-bold">🚚 Envío gratis cada ${escapeHtml(f.envioGratisCada)} productos</div>` : ''}
                     ${f.notas ? `<div class="text-xs text-zinc-400 whitespace-pre-wrap border-t border-zinc-800 pt-2">${escapeHtml(f.notas)}</div>` : ''}
@@ -7657,6 +7716,17 @@
             row.querySelector('button').onclick = () => row.remove();
             box.appendChild(row);
         };
+        window.provAddOtroInput = function(etiqueta, valor) {
+            const box = document.getElementById('prov-f-otros');
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2';
+            row.innerHTML = `<input data-otro-etq list="prov-otros-sugerencias" placeholder="Tipo (p. ej. Contraseña Yupoo)" class="w-40 shrink-0 bg-zinc-900 text-white text-xs rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"><input data-otro-val placeholder="Correo, enlace, contraseña…" class="flex-1 min-w-0 bg-zinc-900 text-white text-sm rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"><button class="del-x-btn" title="Quitar">✕</button>`;
+            row.querySelector('[data-otro-etq]').value = etiqueta || '';
+            row.querySelector('[data-otro-val]').value = valor || '';
+            row.querySelector('button').onclick = () => row.remove();
+            box.appendChild(row);
+            if (!etiqueta && !valor) row.querySelector('[data-otro-etq]').focus();
+        };
         window.openProvEditor = function(id) {
             provEditingId = id;
             const f = (id && proveedoresFichas.find(x => x.id === id)) || {};
@@ -7667,11 +7737,18 @@
             document.getElementById('prov-f-notas').value = f.notas || '';
             document.getElementById('prov-f-paypals').innerHTML = '';
             const pps = (f.paypals || []).filter(Boolean); (pps.length ? pps : ['']).forEach(provAddPaypalInput);
-            document.getElementById('prov-f-precios').innerHTML = PROV_PRECIOS_CAMPOS.map(c => `
-                <div class="flex items-center justify-between gap-2">
-                    <label class="text-[11px] text-zinc-300 uppercase flex-1 truncate" title="${c.label}">${c.label}</label>
-                    <input data-prov-precio="${c.key}" placeholder="—" class="w-20 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">
+            document.getElementById('prov-f-precios').innerHTML = PROV_PRECIO_SECCIONES.map(sec => `
+                <div class="border border-zinc-800 rounded-xl p-3">
+                    <div class="text-[10px] text-violet-300 uppercase tracking-widest font-bold mb-2">${sec.title}</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">${sec.campos.map(c => `
+                        <div class="flex items-center justify-between gap-2">
+                            <label class="text-[11px] text-zinc-300 uppercase flex-1 truncate" title="${c.label}">${c.label}</label>
+                            <input data-prov-precio="${c.key}" placeholder="—" class="w-20 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">
+                        </div>`).join('')}</div>
                 </div>`).join('');
+            document.getElementById('prov-otros-sugerencias').innerHTML = PROV_OTROS_SUGERENCIAS.map(x => `<option value="${x}">`).join('');
+            document.getElementById('prov-f-otros').innerHTML = '';
+            (f.otros || []).forEach(o => provAddOtroInput(o.etiqueta, o.valor));
             document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { inp.value = (f.precios && f.precios[inp.dataset.provPrecio]) || ''; });
             const m = document.getElementById('prov-editor'); m.classList.remove('hidden'); m.classList.add('flex');
             setTimeout(() => document.getElementById('prov-f-nombre').focus(), 50);
@@ -7686,6 +7763,7 @@
                 paypals: [...document.querySelectorAll('#prov-f-paypals [data-paypal]')].map(i => i.value.trim()).filter(Boolean),
                 precios,
                 envioGratisCada: document.getElementById('prov-f-envio').value.trim(),
+                otros: [...document.querySelectorAll('#prov-f-otros > div')].map(r => ({ etiqueta: r.querySelector('[data-otro-etq]').value.trim(), valor: r.querySelector('[data-otro-val]').value.trim() })).filter(o => o.etiqueta || o.valor),
                 notas: document.getElementById('prov-f-notas').value.trim(),
             };
             const existing = provEditingId && proveedoresFichas.find(x => x.id === provEditingId);
