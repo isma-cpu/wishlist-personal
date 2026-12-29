@@ -439,7 +439,7 @@
         <div id="prov-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start"></div>
     </div>
     <div id="prov-editor" class="fixed inset-0 bg-black/90 hidden z-[260] items-start sm:items-center justify-center p-4 backdrop-blur-md overflow-y-auto" onclick="if(event.target===this)closeProvEditor()">
-        <div class="bg-[#0a0a0a] border border-violet-400 rounded-2xl shadow-[0_0_30px_rgba(167,139,250,0.3)] w-full max-w-xl p-5 my-8">
+        <div class="bg-[#0a0a0a] border border-violet-400 rounded-2xl shadow-[0_0_30px_rgba(167,139,250,0.3)] w-full max-w-5xl p-5 md:p-6 my-8">
             <h3 id="prov-editor-title" class="text-lg font-black tracking-wider text-violet-300 mb-4 uppercase">Ficha de proveedor</h3>
             <div class="space-y-3">
                 <div><label class="text-[10px] uppercase tracking-widest text-zinc-500">Nombre</label>
@@ -7346,12 +7346,39 @@
             { key: 'conjLargos', label: 'CONJUNTOS LARGOS' },
             { key: 'cortavientos', label: 'CORTAVIENTOS / CHAQUETAS' },
             { key: 'abrigos', label: 'ABRIGOS' },
+            { key: 'sudaderaEntreno', label: 'SUDADERA ENTRENAMIENTO' },
+            { key: 'sudaderaNormal', label: 'SUDADERA NORMAL' },
             { key: 'parche', label: 'PARCHE' },
             { key: 'personalizacion', label: 'PERSONALIZACIÓN' },
         ];
         function savePreciosClientes() { try { localStorage.setItem('pedidos_precios_clientes_v1', JSON.stringify(pedidosPreciosClientes)); } catch (e) {} mirrorSettings(); }
         // Modo "cliente" (precios por cliente, como siempre) o "proveedor": los mismos precios de las fichas de la pestaña
         // 🏭 Proveedores - lo que se cambia aquí se cambia en la ficha y al revés (es el mismo dato).
+        // Tipos de producto ocultos (🙈) en las tablas de precios de clientes y proveedores. Solo se esconden: los precios
+        // ya puestos se conservan. Se guarda en pOrders.hiddenPriceFields, que ya se sincroniza (meta/orders).
+        let showHiddenPrices = false;
+        const priceHiddenList = () => (pOrders && Array.isArray(pOrders.hiddenPriceFields)) ? pOrders.hiddenPriceFields : [];
+        const isPriceHidden = k => priceHiddenList().includes(k);
+        const priceHideBtn = (key, extraCls) => isPriceHidden(key)
+            ? `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 text-[10px] text-emerald-400 hover:text-white cursor-pointer ${extraCls || ''}" title="Volver a mostrar este tipo de producto">👁 Mostrar</button>`
+            : `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 text-xs opacity-40 hover:opacity-100 cursor-pointer ${extraCls || ''}" title="Esconder este tipo de producto">🙈</button>`;
+        const priceHiddenFooter = (count, cls) => count ? `<button type="button" onclick="toggleShowHiddenPrices()" class="w-full text-center text-[11px] ${cls || 'text-zinc-500'} hover:text-white cursor-pointer pt-2">${showHiddenPrices ? '▴ Ocultar los escondidos' : `▾ Ver escondidos (${count})`}</button>` : '';
+        async function savePriceHidden() { try { await localforage.setItem('pedido_orders_v2', pOrders); } catch (e) {} zsTouch(); }
+        window.togglePriceHidden = function(key) {
+            const arr = priceHiddenList().slice(), i = arr.indexOf(key);
+            if (i >= 0) arr.splice(i, 1); else arr.push(key);
+            pOrders.hiddenPriceFields = arr;
+            savePriceHidden();
+            priceRerenderOpen();
+        };
+        window.toggleShowHiddenPrices = function() { showHiddenPrices = !showHiddenPrices; priceRerenderOpen(); };
+        function priceRerenderOpen() {
+            const modal = document.getElementById('precios-cliente-modal');
+            if (modal && !modal.classList.contains('hidden')) { renderPreciosClienteFields(); loadPreciosClienteForm(); }
+            const ed = document.getElementById('prov-editor');
+            if (ed && !ed.classList.contains('hidden')) provRenderEditorPrices(provReadEditorPrices());
+            try { renderProveedoresFichas(); } catch (e) {}
+        }
         let preciosModo = 'cliente';
         try { if (localStorage.getItem('precios_tabla_modo_v1') === 'proveedor') preciosModo = 'proveedor'; } catch (e) {}
         window.setPreciosModo = function(m) {
@@ -7393,11 +7420,17 @@
         };
         function renderPreciosClienteFields() {
             const el = document.getElementById('precios-cliente-fields');
-            const row = f => `
-                <div class="flex items-center justify-between gap-2">
+            let hiddenCount = 0;
+            const row = f => {
+                const hid = isPriceHidden(f.key);
+                if (hid) { hiddenCount++; if (!showHiddenPrices) return ''; }
+                return `
+                <div class="flex items-center justify-between gap-2 ${hid ? 'opacity-50' : ''}">
                     <label class="text-xs text-zinc-300 uppercase flex-1">${f.label}</label>
+                    ${priceHideBtn(f.key)}
                     <input type="text" data-precio-key="${f.key}" oninput="savePrecioClienteField('${f.key}', this.value)" placeholder="—" class="w-24 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-emerald-400/30 focus:outline-none focus:border-emerald-400">
                 </div>`;
+            };
             const extra = (label, key, unit) => `
                 <div class="border-t border-zinc-800 my-3"></div>
                 <div class="flex items-center justify-between gap-2">
@@ -7408,10 +7441,10 @@
                     </div>
                 </div>`;
             if (preciosModo === 'proveedor') {
-                el.innerHTML = PROV_PRECIO_SECCIONES.map(sec => `<div class="text-[10px] text-emerald-400 uppercase tracking-widest font-bold pt-2">${sec.title}</div>` + sec.campos.map(row).join('')).join('')
-                    + extra('Envío gratis cada', 'envioGratisCada', 'productos');
+                el.innerHTML = PROV_PRECIO_SECCIONES.map(sec => { const rows = sec.campos.map(row).join(''); return rows ? `<div class="text-[10px] text-emerald-400 uppercase tracking-widest font-bold pt-2">${sec.title}</div>` + rows : ''; }).join('')
+                    + priceHiddenFooter(hiddenCount) + extra('Envío gratis cada', 'envioGratisCada', 'productos');
             } else {
-                el.innerHTML = PRECIOS_CAMPOS.map(row).join('') + extra('Incluye 1 camiseta gratis cada', 'gratisCada', 'pedidos');
+                el.innerHTML = PRECIOS_CAMPOS.map(row).join('') + priceHiddenFooter(hiddenCount) + extra('Incluye 1 camiseta gratis cada', 'gratisCada', 'pedidos');
             }
         }
         window.loadPreciosClienteForm = function() {
@@ -7777,7 +7810,7 @@
             list.innerHTML = shown.map(({ f, i }) => {
                 const wa = String(f.whatsapp || '').replace(/[^\d]/g, '');
                 const precios = PROV_PRECIO_SECCIONES.map(sec => {
-                    const rows = sec.campos.filter(c => f.precios && String(f.precios[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(f.precios[c.key])}</span></div>`).join('');
+                    const rows = sec.campos.filter(c => !isPriceHidden(c.key) && f.precios && String(f.precios[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(f.precios[c.key])}</span></div>`).join('');
                     return rows ? `<div class="text-[9px] text-violet-300 uppercase tracking-widest font-bold pt-1">${sec.title}</div>${rows}` : '';
                 }).join('');
                 const otros = (f.otros || []).filter(o => o && String(o.valor || '').trim()).map(o => {
@@ -7821,13 +7854,38 @@
             const box = document.getElementById('prov-f-otros');
             const row = document.createElement('div');
             row.className = 'flex items-center gap-2';
-            row.innerHTML = `<input data-otro-etq list="prov-otros-sugerencias" placeholder="Tipo (p. ej. Contraseña Yupoo)" class="w-40 shrink-0 bg-zinc-900 text-white text-xs rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"><input data-otro-val placeholder="Correo, enlace, contraseña…" class="flex-1 min-w-0 bg-zinc-900 text-white text-sm rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"><button class="del-x-btn" title="Quitar">✕</button>`;
+            row.innerHTML = `<input data-otro-etq list="prov-otros-sugerencias" placeholder="Tipo (p. ej. Contraseña Yupoo)" class="w-56 shrink-0 bg-zinc-900 text-white text-xs rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"><input data-otro-val placeholder="Correo, enlace, contraseña…" class="flex-1 min-w-0 bg-zinc-900 text-white text-sm rounded-xl px-3 py-2 border border-zinc-700 focus:outline-none focus:border-violet-400"><button class="del-x-btn" title="Quitar">✕</button>`;
             row.querySelector('[data-otro-etq]').value = etiqueta || '';
             row.querySelector('[data-otro-val]').value = valor || '';
             row.querySelector('button').onclick = () => row.remove();
             box.appendChild(row);
             if (!etiqueta && !valor) row.querySelector('[data-otro-etq]').focus();
         };
+        // Los precios escondidos siguen en el editor como campos ocultos para no perder su valor al guardar.
+        function provReadEditorPrices() {
+            const o = {}; document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { o[inp.dataset.provPrecio] = inp.value; }); return o;
+        }
+        function provRenderEditorPrices(values) {
+            let hiddenCount = 0;
+            const box = document.getElementById('prov-f-precios');
+            box.innerHTML = PROV_PRECIO_SECCIONES.map(sec => {
+                const cells = sec.campos.map(c => {
+                    const hid = isPriceHidden(c.key); if (hid) hiddenCount++;
+                    const show = !hid || showHiddenPrices;
+                    return `<div class="flex items-center justify-between gap-2 ${show ? '' : 'hidden'} ${hid ? 'opacity-50' : ''}">
+                            <label class="text-xs text-zinc-300 uppercase flex-1">${c.label}</label>
+                            ${priceHideBtn(c.key)}
+                            <input data-prov-precio="${c.key}" placeholder="—" class="w-24 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">
+                        </div>`;
+                });
+                const visible = sec.campos.some(c => !isPriceHidden(c.key) || showHiddenPrices);
+                return `<div class="border border-zinc-800 rounded-xl p-3 ${visible ? '' : 'hidden'}">
+                    <div class="text-[10px] text-violet-300 uppercase tracking-widest font-bold mb-2">${sec.title}</div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2">${cells.join('')}</div>
+                </div>`;
+            }).join('') + priceHiddenFooter(hiddenCount, 'text-violet-300');
+            box.querySelectorAll('[data-prov-precio]').forEach(inp => { inp.value = values[inp.dataset.provPrecio] || ''; });
+        }
         window.openProvEditor = function(id) {
             provEditingId = id;
             const f = (id && proveedoresFichas.find(x => x.id === id)) || {};
@@ -7838,19 +7896,10 @@
             document.getElementById('prov-f-notas').value = f.notas || '';
             document.getElementById('prov-f-paypals').innerHTML = '';
             const pps = (f.paypals || []).filter(Boolean); (pps.length ? pps : ['']).forEach(provAddPaypalInput);
-            document.getElementById('prov-f-precios').innerHTML = PROV_PRECIO_SECCIONES.map(sec => `
-                <div class="border border-zinc-800 rounded-xl p-3">
-                    <div class="text-[10px] text-violet-300 uppercase tracking-widest font-bold mb-2">${sec.title}</div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">${sec.campos.map(c => `
-                        <div class="flex items-center justify-between gap-2">
-                            <label class="text-[11px] text-zinc-300 uppercase flex-1 truncate" title="${c.label}">${c.label}</label>
-                            <input data-prov-precio="${c.key}" placeholder="—" class="w-20 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">
-                        </div>`).join('')}</div>
-                </div>`).join('');
+            provRenderEditorPrices((f.precios) || {});
             document.getElementById('prov-otros-sugerencias').innerHTML = PROV_OTROS_SUGERENCIAS.map(x => `<option value="${x}">`).join('');
             document.getElementById('prov-f-otros').innerHTML = '';
             (f.otros || []).forEach(o => provAddOtroInput(o.etiqueta, o.valor));
-            document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { inp.value = (f.precios && f.precios[inp.dataset.provPrecio]) || ''; });
             const m = document.getElementById('prov-editor'); m.classList.remove('hidden'); m.classList.add('flex');
             setTimeout(() => document.getElementById('prov-f-nombre').focus(), 50);
         };
@@ -9109,6 +9158,14 @@
                         await zsAssignIds();
                         await zsEnsurePaths(zsAllImages());
                         zsDropLocalCopiesOfRemote(remoteRows);
+                        // Ajustes generales de la plantilla (anchos de columna, productos escondidos en las tablas de
+                        // precios...): en la 1ª sincronización de un dispositivo manda la nube. Antes chocaban siempre con
+                        // los de por defecto del dispositivo nuevo y salían como "cambio a revisar".
+                        const rmMeta = (remoteRows || []).find(r => r && r.collection === 'meta' && r.record_id === 'orders' && !r.deleted && r.data && typeof r.data === 'object');
+                        if (rmMeta) {
+                            pOrders = { ...rmMeta.data, sheets: pOrders.sheets, activeSheetId: pOrders.activeSheetId };
+                            try { await localforage.setItem('pedido_orders_v2', pOrders); } catch (e) {}
+                        }
                         const { records } = zsBuildRecords();
                         const snap = {}, list = [];
                         records.forEach((r, key) => { snap[key] = r.json; list.push({ collection: r.c, id: r.id, data: r.data }); });
