@@ -103,11 +103,11 @@
 <body class="font-sans min-h-screen selection:bg-[#39FF14] selection:text-black">
     <div id="page-glow" style="background: radial-gradient(ellipse 70% 40% at 50% 0%, rgba(57,255,20,0.14), transparent 70%);"></div>
 
-    <div id="tab-bar" class="fixed top-0 inset-x-0 h-16 z-[80] flex items-center justify-center gap-2 px-4 bg-black/95 backdrop-blur border-b border-zinc-800 print:hidden">
-        <button id="tab-btn-wishlist" onclick="switchTab('wishlist')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all bg-[#39FF14] text-black shadow-[0_0_15px_rgba(57,255,20,0.4)]">📋 Wishlist</button>
-        <button id="tab-btn-pedido" onclick="switchTab('pedido')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all text-zinc-400 hover:text-white">📦 Crear Pedido</button>
-        <button id="tab-btn-pedidos" onclick="switchTab('pedidos')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all text-zinc-400 hover:text-white">📑 Pedidos</button>
-        <button id="tab-btn-proveedores" onclick="switchTab('proveedores')" class="flex-1 md:flex-none px-5 py-2.5 rounded-full text-sm font-bold transition-all text-zinc-400 hover:text-white">🏭 Proveedores</button>
+    <div id="tab-bar" class="fixed top-0 inset-x-0 h-16 z-[80] flex items-center justify-center gap-1 md:gap-2 px-2 md:px-4 bg-black/95 backdrop-blur border-b border-zinc-800 print:hidden">
+        <button id="tab-btn-wishlist" onclick="switchTab('wishlist')" class="flex-1 md:flex-none px-2 md:px-5 py-2.5 rounded-full text-[11px] md:text-sm whitespace-nowrap font-bold transition-all bg-[#39FF14] text-black shadow-[0_0_15px_rgba(57,255,20,0.4)]">📋 Wishlist</button>
+        <button id="tab-btn-pedido" onclick="switchTab('pedido')" class="flex-1 md:flex-none px-2 md:px-5 py-2.5 rounded-full text-[11px] md:text-sm whitespace-nowrap font-bold transition-all text-zinc-400 hover:text-white">📦 Crear Pedido</button>
+        <button id="tab-btn-pedidos" onclick="switchTab('pedidos')" class="flex-1 md:flex-none px-2 md:px-5 py-2.5 rounded-full text-[11px] md:text-sm whitespace-nowrap font-bold transition-all text-zinc-400 hover:text-white">📑 Pedidos</button>
+        <button id="tab-btn-proveedores" onclick="switchTab('proveedores')" class="flex-1 md:flex-none px-2 md:px-5 py-2.5 rounded-full text-[11px] md:text-sm whitespace-nowrap font-bold transition-all text-zinc-400 hover:text-white">🏭 Proveedores</button>
     </div>
 
     <div id="image-modal" class="fixed inset-0 bg-black/95 hidden z-[100] flex items-start sm:items-center justify-center p-4 backdrop-blur-sm transition-opacity" onclick="closeModal()">
@@ -428,8 +428,8 @@
     </div>
 
     <!-- PESTAÑA PROVEEDORES: fichas de contacto y precios (independiente de los proveedores de los pedidos) -->
-    <div id="view-proveedores" class="hidden w-full pt-16 p-4 md:p-8 max-w-[90rem] mx-auto">
-        <div class="flex flex-wrap items-center gap-3 mb-6 border-b border-zinc-800 pb-3 pt-4">
+    <div id="view-proveedores" class="hidden w-full p-4 md:p-8 pt-20 md:pt-24 max-w-[90rem] mx-auto">
+        <div class="flex flex-wrap items-center gap-3 mb-6 border-b border-zinc-800 pb-3">
             <div class="w-3 h-3 rounded-full bg-violet-400 shadow-[0_0_8px_#a78bfa]"></div>
             <h2 class="text-2xl font-black text-white tracking-wide uppercase">Proveedores</h2>
             <span id="prov-count" class="text-sm text-zinc-500"></span>
@@ -473,7 +473,7 @@
         </div>
     </div>
 
-    <div id="view-pedidos" class="hidden w-full pt-16 p-4 md:p-8 max-w-[100rem] mx-auto">
+    <div id="view-pedidos" class="hidden w-full p-4 md:p-8 pt-20 md:pt-24 max-w-[100rem] mx-auto">
         <div class="flex items-center gap-3 mb-2 border-b border-zinc-800 pb-3">
             <div class="w-3 h-3 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></div>
             <h2 class="text-2xl font-black text-white tracking-wide uppercase">Pedidos</h2>
@@ -6070,7 +6070,7 @@
         // y se siguen viendo tal cual aunque no estén en la lista.
         const ADULT_SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
         const KID_SIZES = ['2/3 años', '3/4 años', '4/5 años', '6/7 años', '8/9 años', '10/11 años', '12/13 años'];
-        let sizePickerRowId = null, sizePickerKidsOpen = false;
+        let sizePickerRowId = null, sizePickerKidsOpen = false, sizePickerOtherOpen = false;
         function renderSizeCellInner(row) {
             const val = row.size || '';
             return `<button type="button" data-size-trigger onclick="setSelectedImgCell('${row.id}','size'); openSizeDropdown('${row.id}', event)" class="cell-text w-full h-full min-w-[3rem] text-center bg-transparent border-0 rounded-xl px-1 text-gray-900 cursor-pointer hover:bg-gray-100 flex items-center justify-center">${val ? escapeHtml(val) : '<span data-empty-hint class="text-gray-300 normal-case font-normal">Elegir ▾</span>'}</button>`;
@@ -6092,6 +6092,15 @@
             menu.innerHTML = ADULT_SIZES.map(v => item(v)).join('') +
                 `<button type="button" onclick="event.stopPropagation(); toggleSizeKids()" class="w-full text-left px-3 py-1.5 text-xs font-bold text-sky-600 hover:bg-gray-100 cursor-pointer border-t border-gray-200 mt-1 flex items-center justify-between">👶 Niños${kidsActive ? ' ✓' : ''}<span>${sizePickerKidsOpen ? '▴' : '▾'}</span></button>` +
                 (sizePickerKidsOpen ? `<div class="bg-sky-50/60 border-y border-sky-100">${KID_SIZES.map(v => item(v, 'pl-5')).join('')}</div>` : '') +
+                (() => {
+                    const custom = current && !ADULT_SIZES.includes(current) && !KID_SIZES.includes(current);
+                    const head = `<button type="button" onclick="event.stopPropagation(); toggleSizeOther()" class="w-full text-left px-3 py-1.5 text-xs font-bold text-sky-600 hover:bg-gray-100 cursor-pointer border-t border-gray-200 flex items-center justify-between">✏️ Otro${custom ? ': ' + escapeHtml(current) + ' ✓' : ''}<span>${sizePickerOtherOpen ? '▴' : '▾'}</span></button>`;
+                    if (!sizePickerOtherOpen) return head;
+                    return head + `<div class="flex items-center gap-1 px-2 py-1.5 bg-sky-50/60 border-y border-sky-100" onclick="event.stopPropagation()">
+                        <input id="size-other-input" type="text" value="${custom ? escAttr(current) : ''}" placeholder="Ej: 4XL, 42, 5/6 años" onkeydown="if(event.key==='Enter'){event.preventDefault();selectSizeOption(this.value.trim());}" class="w-28 text-xs border border-gray-300 rounded-full px-2 py-1 focus:outline-none focus:border-sky-400">
+                        <button type="button" onclick="event.stopPropagation(); selectSizeOption(document.getElementById('size-other-input').value.trim())" class="px-2 py-1 text-[10px] font-bold bg-sky-400 text-black rounded-full cursor-pointer">OK</button>
+                    </div>`;
+                })() +
                 (current ? `<button type="button" onclick="event.stopPropagation(); selectSizeOption('')" class="w-full text-left px-3 py-1.5 text-xs text-gray-400 hover:bg-gray-100 cursor-pointer border-t border-gray-200 mt-1">✕ Vaciar</button>` : '');
         }
         function positionSizeMenu(anchorRect) {
@@ -6110,10 +6119,17 @@
             const sheet = activeSheet();
             const row = sheet && sheet.rows.find(r => r.id === rowId);
             sizePickerKidsOpen = !!(row && KID_SIZES.includes(row.size));
+            sizePickerOtherOpen = !!(row && row.size && !ADULT_SIZES.includes(row.size) && !KID_SIZES.includes(row.size));
             renderSizeMenuContent();
             sizePickerAnchor = event.currentTarget.getBoundingClientRect();
             menu.classList.remove('hidden');
             positionSizeMenu(sizePickerAnchor);
+        };
+        window.toggleSizeOther = function() {
+            sizePickerOtherOpen = !sizePickerOtherOpen;
+            renderSizeMenuContent();
+            if (sizePickerAnchor) positionSizeMenu(sizePickerAnchor);
+            if (sizePickerOtherOpen) setTimeout(() => { const i = document.getElementById('size-other-input'); if (i) { i.focus(); i.select(); } }, 0);
         };
         window.toggleSizeKids = function() {
             sizePickerKidsOpen = !sizePickerKidsOpen;
@@ -6179,17 +6195,24 @@
         function renderVersionCellInner(row) {
             const val = row.version || '';
             const btn = `<button type="button" data-version-trigger onclick="setSelectedImgCell('${row.id}','version'); openVersionDropdown(versionRowTarget('${row.id}'), event)" class="cell-text w-full h-full min-w-[3.5rem] text-center bg-transparent border-0 rounded-xl px-1 text-gray-900 cursor-pointer hover:bg-gray-100 flex items-center justify-center">${val ? escapeHtml(val) : '<span data-empty-hint class="text-gray-300 normal-case font-normal">Elegir ▾</span>'}</button>`;
-            // Arrastrar-para-reordenar, eliminar fila y cambiar la altura viven aquí, en la 1ª columna (arriba a
-            // la izquierda de la celda) - antes tenían su propia columna al final de la tabla, que además salía
-            // vacía en el PDF descargado (aunque print:hidden la ocultara, seguía "de más" en el layout/ancho).
-            const controls = `
-                <div class="absolute top-0 left-0 z-10 flex items-center gap-0.5 p-0.5 opacity-0 group-hover:opacity-100 transition-opacity print:hidden">
-                    <span draggable="true" ondragstart="rowDragStart(event, '${row.id}')" class="text-gray-400 hover:text-gray-600 text-xs cursor-grab select-none bg-white/90 rounded" title="Arrastra para reordenar la fila">⠿</span>
-                    <button onclick="deleteOrderRow('${row.id}')" class="del-x-btn del-x-btn-sm" title="Eliminar fila">✕</button>
-                </div>
-                <span onmousedown="startRowResize(event, '${row.id}')" class="row-resizer print:hidden" title="Arrastra para cambiar la altura de la fila"></span>`;
-            return btn + controls;
+            return btn;
         }
+        // Arrastrar-para-reordenar, eliminar fila y cambiar la altura: en la 1ª columna VISIBLE de la fila (sea cual
+        // sea - antes vivían solo en la de Versión y al quitar esa columna desaparecían). Si una celda se repinta
+        // (innerHTML), el observador de abajo los vuelve a poner.
+        function rowControlsHTML(rowId) {
+            return `<div class="row-ctl absolute top-0 left-0 z-10 flex items-center gap-0.5 p-0.5 opacity-0 group-hover:opacity-100 transition-opacity print:hidden">
+                    <span draggable="true" ondragstart="rowDragStart(event, '${rowId}')" class="text-gray-400 hover:text-gray-600 text-xs cursor-grab select-none bg-white/90 rounded" title="Arrastra para reordenar la fila">⠿</span>
+                    <button onclick="deleteOrderRow('${rowId}')" class="del-x-btn del-x-btn-sm" title="Eliminar fila">✕</button>
+                </div><span onmousedown="startRowResize(event, '${rowId}')" class="row-resizer print:hidden" title="Arrastra para cambiar la altura de la fila"></span>`;
+        }
+        (function watchRowControls() {
+            const tb = document.getElementById('order-tbody'); if (!tb) return;
+            new MutationObserver(muts => muts.forEach(m => {
+                const td = m.target && m.target.closest ? m.target.closest('td[data-rowctl]') : null;
+                if (td && !td.querySelector(':scope > .row-ctl')) td.insertAdjacentHTML('beforeend', rowControlsHTML(td.dataset.rowctl));
+            })).observe(tb, { childList: true, subtree: true });
+        })();
         function refreshVersionCellDOM(rowId) {
             const sheet = activeSheet();
             const row = sheet && sheet.rows.find(r => r.id === rowId);
@@ -6408,7 +6431,15 @@
             const cellHStyle = ` style="height:${rowH}px"`;
             const priceCell = `<span id="cell-price-${row.id}" onclick="setSelectedImgCell('${row.id}','price')" class="cell-text text-gray-900 cursor-pointer w-full h-full flex items-center justify-center">${formatMoney(computeRowPrice(row))}</span>`;
 
-            const tds = getOrderedColumns(sheet).map(c => {
+            const orderedCols = getOrderedColumns(sheet);
+            const ctlCol = orderedCols.find(c => c.key !== 'address' && c.key !== 'priceTotal');
+            const tds = orderedCols.map(c => {
+                const html = rowCellHTML(c);
+                if (c !== ctlCol || !html) return html;
+                const cut = html.lastIndexOf('</td>');
+                return html.slice(0, cut).replace(/^<td/, `<td data-rowctl="${row.id}"`).replace('class="', 'class="relative ') + rowControlsHTML(row.id) + '</td>';
+            }).join('');
+            function rowCellHTML(c) {
                 if (c.isCustom) {
                     // Columna de parche personalizada: celda de imagen (mismo motor que el parche fijo), pero
                     // con su propio nombre en el recuadro vacío y guardada en row.custom[colId].
@@ -6417,7 +6448,7 @@
                         <input type="text" value="${escAttr(row.custom[c.key] || '')}" oninput="updateOrderCustomField('${row.id}','${c.key}',this.value)" onfocus="clearSelectedImgCell()" data-cell-row="${row.id}" data-cell-field="${c.key}" data-cell-custom="1" class="cell-text w-full h-full min-w-[4rem] text-center bg-transparent border-0 focus:ring-2 focus:ring-sky-400 rounded-xl px-1 text-gray-900 print:border-0">
                     </td>`;
                 }
-                if (c.key === 'version') return `<td id="cell-version-${row.id}"${cellHStyle} class="border-b border-b-black p-1 align-middle text-center relative">${renderVersionCellInner(row)}</td>`;
+                if (c.key === 'version') return `<td id="cell-version-${row.id}"${cellHStyle} class="border-b border-b-black p-1 align-middle text-center">${renderVersionCellInner(row)}</td>`;
                 if (c.key === 'size') return `<td id="cell-size-${row.id}"${cellHStyle} class="border-b border-b-black p-1 align-middle text-center">${renderSizeCellInner(row)}</td>`;
                 if (c.key === 'img') return `<td id="cell-img-${row.id}" class="border-b border-b-black p-1 align-middle text-center">${renderImgCellInner(row, 'img')}</td>`;
                 if (c.key === 'patch') return `<td id="cell-patch-${row.id}" class="border-b border-b-black p-1 align-middle text-center">${renderImgCellInner(row, 'patch')}</td>`;
@@ -6439,7 +6470,7 @@
                 if (c.key === 'price') return `<td${cellHStyle} class="border-b border-b-black p-1 align-middle text-center">${priceCell}</td>`;
                 if (c.type === 'number') return `<td${cellHStyle} class="border-b border-b-black p-1 align-middle text-center">${numCell(c.key)}</td>`;
                 return `<td${cellHStyle} class="border-b border-b-black p-1 align-middle text-center">${textCell(c.key)}</td>`;
-            }).join('');
+            }
 
             const heightStyle = ` style="height:${rowH}px"`;
             return `<tr id="tr-${row.id}" class="group" ondragover="rowDragOverTr(event)" ondrop="rowDropTr(event, '${row.id}')"${heightStyle}>${tds}</tr>`;
