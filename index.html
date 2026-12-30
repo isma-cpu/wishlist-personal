@@ -405,8 +405,9 @@
                 <div class="flex items-center gap-2 flex-wrap">
                     <label class="flex items-center gap-1.5 text-[11px] text-zinc-400"><input id="try-src-only" type="checkbox" onchange="tryRenderSrcList()" class="accent-pink-400"> Solo los ya recortados ✂️</label>
                     <span id="try-src-count" class="text-[10px] text-zinc-500 ml-auto"></span>
+                    <span class="flex items-center gap-1 text-[10px] text-zinc-400" title="Tamaño de las miniaturas"><button onclick="tryThumbSize('src', -1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">−</button>🔍<button onclick="tryThumbSize('src', 1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">+</button></span>
                 </div>
-                <div id="try-src-list" class="max-h-64 overflow-y-auto pr-1 space-y-2"></div>
+                <div id="try-src-list" class="max-h-64 overflow-y-auto pr-1 space-y-2 resize-y"></div>
                 <div id="try-sides" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
                 <div class="space-y-2 border-t border-zinc-800 pt-3">
                     <label class="flex items-center gap-2 text-xs text-zinc-300"><input id="try-rmbg" type="checkbox" checked onchange="tryRefresh()" class="accent-pink-400"> Quitar el color de fondo de la camiseta</label>
@@ -435,7 +436,8 @@
                     <button onclick="tryExtPasteBtn(null)" class="px-3 py-1.5 border border-pink-400/60 text-pink-300 text-[11px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">📋 Pegar</button>
                     <input id="try-ext-file" type="file" accept="image/*" multiple class="hidden" onchange="tryExtFiles(this.files); this.value=''">
                 </div>
-                <div id="try-picker" class="flex gap-2 overflow-x-auto pb-2 min-h-[5.5rem]"></div>
+                <div class="flex items-center gap-2 -mb-1"><span class="text-[10px] text-zinc-500">Camisetas donde probar</span><span class="ml-auto"></span><span class="flex items-center gap-1 text-[10px] text-zinc-400" title="Tamaño de las miniaturas"><button onclick="tryThumbSize('pick', -1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">−</button>🔍<button onclick="tryThumbSize('pick', 1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">+</button></span></div>
+                <div id="try-picker" class="shrink-0 grid gap-2 pb-2 min-h-[5.5rem] max-h-72 overflow-y-auto pr-1"></div>
                 <div id="try-targets" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));"></div>
             </div>
         </div>
@@ -7573,7 +7575,7 @@
                     srcKey: tryState.srcKey, srcFp: tryFp((tryItem(tryState.srcKey) || {}).src),
                     pickCol: v('try-col-select').value,
                     opts: { rmbg: v('try-rmbg').checked, tol: v('try-tol').value, blend: v('try-blend').value, opacity: v('try-opacity').value, only: v('try-src-only').checked },
-                    targets: tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, fp: t.ext ? '' : tryFp(t.srcs[0]), srcs: t.ext ? t.srcs : null, idx: t.idx, pos: t.pos, dk: t.srcKey || null, dfp: tryFp((tryItem(t.srcKey) || {}).src), blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }))
+                    targets: tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, fp: t.ext ? '' : tryFp(t.srcs[0]), srcs: t.ext ? t.srcs : null, idx: t.idx, pos: t.pos, dk: t.srcKey || null, dfp: tryFp((tryItem(t.srcKey) || {}).src), dks: t.dks ? TRY_SIDES.map(([sd]) => [t.dks[sd], tryFp((tryItem(t.dks[sd]) || {}).src)]) : null, blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }))
                 };
                 localforage.setItem(TRY_SESSION_KEY, data).catch(() => {});
             };
@@ -7589,6 +7591,7 @@
             return j >= 0 ? c + '|' + j : null;
         }
         window.addEventListener('pagehide', () => { if (tryIsOpen()) trySaveSession(true); });
+        const tryRestoreDks = st => { if (!Array.isArray(st.dks)) return undefined; const o = {}; TRY_SIDES.forEach(([sd], i) => { const x = st.dks[i] || []; o[sd] = tryFindKey(x[0], x[1]); }); return o.front || o.back ? o : undefined; };
         window.openTryOn = async function(colId) {
             let saved = null;
             try { saved = await localforage.getItem(TRY_SESSION_KEY); } catch (e) {}
@@ -7603,11 +7606,11 @@
                 if (o.opacity) v('try-opacity').value = o.opacity;
                 v('try-src-only').checked = !!o.only;
                 (saved.targets || []).forEach(st => {
-                    if (st.ext) { if (Array.isArray(st.srcs) && st.srcs.length) { tryState.targets.push({ key: st.key, ext: true, srcKey: tryFindKey(st.dk, st.dfp) || tryFindKey(saved.srcKey, saved.srcFp), srcs: st.srcs, idx: st.idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} }); const n = +String(st.key).replace('ext-', ''); if (n > tryExtN) tryExtN = n; } return; }
+                    if (st.ext) { if (Array.isArray(st.srcs) && st.srcs.length) { tryState.targets.push({ key: st.key, ext: true, dks: tryRestoreDks(st), srcKey: tryFindKey(st.dk, st.dfp) || tryFindKey(saved.srcKey, saved.srcFp), srcs: st.srcs, idx: st.idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} }); const n = +String(st.key).replace('ext-', ''); if (n > tryExtN) tryExtN = n; } return; }
                     const k = tryFindKey(st.key, st.fp); if (!k) return;
                     const [c, i] = k.split('|'), it = db[c][+i], srcs = [it.src, ...(it.related || [])];
                     const idx = { front: Math.min(st.idx.front || 0, srcs.length - 1), back: st.idx.back == null ? null : Math.min(st.idx.back, srcs.length - 1) };
-                    tryState.targets.push({ key: k, srcKey: tryFindKey(st.dk, st.dfp) || tryFindKey(saved.srcKey, saved.srcFp), srcs, idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} });
+                    tryState.targets.push({ key: k, dks: tryRestoreDks(st), srcKey: tryFindKey(st.dk, st.dfp) || tryFindKey(saved.srcKey, saved.srcFp), srcs, idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} });
                 });
             }
             const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex'); document.body.classList.add('try-open');
@@ -7632,15 +7635,26 @@
             if (first) first.click(); else tryRenderTargets();
         };
         // Lista de todos los productos de la colección (y de sus subcolecciones), en rejilla para verlos todos a la vez.
+        // Tamaño de las miniaturas (diseños del paso 1 y camisetas del paso 2), recordado en este dispositivo.
+        const tryThumbs = { src: 3.6, pick: 4 };
+        try { Object.assign(tryThumbs, JSON.parse(localStorage.getItem('tryon_thumbs_v1') || '{}')); } catch (e) {}
+        const TRY_THUMB_STEPS = [3.6, 5, 7, 9, 12, 16];
+        window.tryThumbSize = function(which, dir) {
+            const cur = tryThumbs[which], i = TRY_THUMB_STEPS.findIndex(v => v >= cur - 0.01);
+            tryThumbs[which] = TRY_THUMB_STEPS[Math.max(0, Math.min(TRY_THUMB_STEPS.length - 1, (i < 0 ? 0 : i) + dir))];
+            try { localStorage.setItem('tryon_thumbs_v1', JSON.stringify(tryThumbs)); } catch (e) {}
+            if (which === 'src') tryRenderSrcList(); else tryRenderPicker();
+        };
         window.tryRenderSrcList = function() {
             const list = document.getElementById('try-src-list'), only = document.getElementById('try-src-only').checked;
+            list.classList.toggle('max-h-64', tryThumbs.src <= 5); list.classList.toggle('max-h-[70vh]', tryThumbs.src > 5);
             let total = 0;
             const html = (tryState.srcGroups || []).map(([name, cid], gi) => {
                 const prods = (db[cid] || []).map((it, i) => ({ key: cid + '|' + i, it })).filter(p => !only || p.it.designFront || p.it.designBack);
                 total += prods.length;
                 if (!prods.length) return '';
                 return `${gi ? `<div class="text-[10px] uppercase tracking-widest text-zinc-500 pt-1">› ${escapeHtml(name)}</div>` : ''}
-                    <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr));">${prods.map(p => `<button data-try-src="${p.key}" class="relative aspect-[4/5] rounded-lg overflow-hidden border-2 ${p.key === tryState.srcKey ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${(p.it.related || []).length + 1} fotos"><img src="${p.it.src}" loading="lazy" class="w-full h-full object-cover pointer-events-none">${(p.it.designFront || p.it.designBack) ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}${(p.it.related || []).length ? `<span class="absolute bottom-0.5 left-0.5 text-[9px] bg-black/70 text-white rounded px-1">${(p.it.related || []).length + 1}</span>` : ''}</button>`).join('')}</div>`;
+                    <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(${tryThumbs.src}rem, 1fr));">${prods.map(p => `<button data-try-src="${p.key}" class="relative aspect-[4/5] rounded-lg overflow-hidden border-2 ${p.key === tryState.srcKey ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${(p.it.related || []).length + 1} fotos"><img src="${p.it.src}" loading="lazy" class="w-full h-full object-cover pointer-events-none">${(p.it.designFront || p.it.designBack) ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}${(p.it.related || []).length ? `<span class="absolute bottom-0.5 left-0.5 text-[9px] bg-black/70 text-white rounded px-1">${(p.it.related || []).length + 1}</span>` : ''}</button>`).join('')}</div>`;
             }).join('');
             list.innerHTML = html || `<p class="text-zinc-500 text-sm">${only ? 'Aún no has recortado ningún diseño.' : 'Esta colección aún no tiene fotos.'}</p>`;
             document.getElementById('try-src-count').textContent = total + ' diseños';
@@ -7721,8 +7735,8 @@
                 <div class="border-t border-zinc-800 bg-zinc-950 px-4 py-3 space-y-3">
                     <div data-z="sidectl" class="grid grid-cols-2 gap-4"></div>
                     <div class="flex flex-wrap items-center gap-3">
-                        <span class="text-sm text-zinc-400">Diseño</span>${tryDesignThumb(t).replace('w-7 h-9', 'w-10 h-12')}
-                        ${tryState.srcKey && t.srcKey !== tryState.srcKey ? `<button data-z="usedesign" class="${btn} border border-pink-400/60 text-pink-300 hover:bg-pink-400 hover:text-black">↻ Usar el diseño elegido</button>` : ''}
+                        <span class="text-sm text-zinc-400">Diseño</span>${tryDesignThumbs(t, true)}
+                        ${tryDesignDiffers(t) ? `<button data-z="usedesign" class="${btn} border border-pink-400/60 text-pink-300 hover:bg-pink-400 hover:text-black">↻ Usar el diseño elegido</button>` : ''}
                         <select data-z="blend" class="bg-zinc-900 text-white text-sm rounded-full px-3 py-2 border border-zinc-700">${TRY_BLENDS.map(([v, l]) => `<option value="${v}" ${(t.blend || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
                         <span class="text-sm text-zinc-400">Opacidad</span><input data-z="opac" type="range" min="30" max="100" value="${t.opacity != null ? t.opacity : document.getElementById('try-opacity').value}" class="w-40 h-2 accent-pink-400">
                         <button data-z="undo" class="${btn} border border-zinc-600 text-zinc-200 hover:border-pink-400 disabled:opacity-30 disabled:pointer-events-none" title="Deshacer (Ctrl+Z)">↶ Deshacer</button>
@@ -7736,7 +7750,8 @@
             ov.querySelector('[data-z=send]').onclick = ev => trySendToPedido(t, ev.currentTarget);
             ov.querySelector('[data-z=wl]').onclick = ev => trySaveToWishlist(t, ev.currentTarget);
             ov.querySelector('[data-z=undo]').onclick = () => tryUndo();
-            const ud = ov.querySelector('[data-z=usedesign]'); if (ud) ud.onclick = () => { tryPushUndo(); t.srcKey = tryState.srcKey; tryAfterChange(); };
+            const ud = ov.querySelector('[data-z=usedesign]'); if (ud) ud.onclick = () => { tryPushUndo(); t.srcKey = tryState.srcKey; delete t.dks; tryAfterChange(); };
+            tryWireDesignThumbs(ov, t);
             tryUndoBtns();
             const box = ov.querySelector('[data-z=box]'), ctl = ov.querySelector('[data-z=sidectl]'), cvs = {};
             const redrawAll = () => { TRY_SIDES.forEach(([sd]) => cvs[sd] && tryDrawTarget(t, sd, cvs[sd], 2000)); trySaveSession(); };
@@ -7946,7 +7961,9 @@
         window.tryRenderPicker = function() {
             const cid = document.getElementById('try-col-select').value, box = document.getElementById('try-picker');
             const items = db[cid] || [];
-            box.innerHTML = items.length ? items.map((it, i) => { const on = tryState.targets.some(t => t.key === cid + '|' + i); return `<button data-try-pick="${i}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 ${on ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${on ? 'Quitar de la prueba' : 'Probar el diseño en esta camiseta'}"><img src="${it.src}" class="w-full h-full object-cover pointer-events-none">${on ? '<span class="absolute inset-0 bg-pink-400/30 flex items-center justify-center text-black font-black">✓</span>' : ''}</button>`; }).join('')
+            box.style.gridTemplateColumns = `repeat(auto-fill, minmax(${tryThumbs.pick}rem, 1fr))`;
+            box.classList.toggle('max-h-72', tryThumbs.pick <= 6); box.classList.toggle('max-h-[70vh]', tryThumbs.pick > 6);
+            box.innerHTML = items.length ? items.map((it, i) => { const on = tryState.targets.some(t => t.key === cid + '|' + i); return `<button data-try-pick="${i}" class="relative aspect-[4/5] rounded-lg overflow-hidden border-2 ${on ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${on ? 'Quitar de la prueba' : 'Probar el diseño en esta camiseta'}"><img src="${it.src}" class="w-full h-full object-cover pointer-events-none">${on ? '<span class="absolute inset-0 bg-pink-400/30 flex items-center justify-center text-black font-black">✓</span>' : ''}</button>`; }).join('')
                 : '<p class="text-zinc-500 text-xs self-center">Esta colección no tiene fotos.</p>';
             box.querySelectorAll('[data-try-pick]').forEach(b => b.onclick = () => {
                 tryPushUndo();
@@ -7974,7 +7991,7 @@
             const im = t.img[src], sc = Math.min(1, (maxDim || 700) / Math.max(im.naturalWidth, im.naturalHeight));
             canvas.width = Math.round(im.naturalWidth * sc); canvas.height = Math.round(im.naturalHeight * sc);
             const g = canvas.getContext('2d'); g.drawImage(im, 0, 0, canvas.width, canvas.height);
-            const d = await tryProcessed(side, t.srcKey); if (!d) return;
+            const d = await tryProcessed(side, tryDesignOf(t, side)); if (!d) return;
             const p = t.pos[side], w = canvas.width * p.s, h = w * d.height / d.width;
             g.save();
             g.globalAlpha = (+(t.opacity != null ? t.opacity : document.getElementById('try-opacity').value)) / 100;
@@ -8032,7 +8049,7 @@
                 // los productos de esa lista se desplazan un puesto: actualizar las claves que usa el probador
                 const shift = k => { if (!k || k.indexOf('|') < 0) return k; const [c, i] = k.split('|'); return c === dest ? c + '|' + (+i + 1) : k; };
                 tryState.srcKey = shift(tryState.srcKey);
-                tryState.targets.forEach(x => { if (!x.ext) x.key = shift(x.key); x.srcKey = shift(x.srcKey); });
+                tryState.targets.forEach(x => { if (!x.ext) x.key = shift(x.key); x.srcKey = shift(x.srcKey); if (x.dks) x.dks = { front: shift(x.dks.front), back: shift(x.dks.back) }; });
                 saveDB();
                 tryRenderSrcList(); tryRenderPicker(); trySaveSession();
                 wlToast('✔ Guardada en ' + (dest === col.id ? col.name : ((col.subCols || []).find(x => x.id === dest) || {}).name || ''));
@@ -8061,7 +8078,7 @@
         // ---- Deshacer (Ctrl+Z): instantáneas de las camisetas de prueba ----
         const tryUndoStack = [];
         let tryZoomKey = null; // camiseta abierta en la vista ampliada
-        const trySnap = () => tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, srcKey: t.srcKey, srcs: t.srcs.slice(), idx: { ...t.idx }, pos: { front: { ...t.pos.front }, back: { ...t.pos.back } }, blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }));
+        const trySnap = () => tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, srcKey: t.srcKey, dks: t.dks ? { ...t.dks } : undefined, srcs: t.srcs.slice(), idx: { ...t.idx }, pos: { front: { ...t.pos.front }, back: { ...t.pos.back } }, blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }));
         function tryUndoBtns() { const n = tryUndoStack.length; document.querySelectorAll('#try-undo-btn, #try-zoom [data-z=undo]').forEach(b => { b.disabled = !n; }); }
         function tryPushUndo() { tryUndoStack.push(trySnap()); if (tryUndoStack.length > 60) tryUndoStack.shift(); tryUndoBtns(); }
         const tryGestureAt = {};
@@ -8084,7 +8101,20 @@
             e.preventDefault(); tryUndo();
         });
         const TRY_BLENDS = [['', 'Fusión: como la general'], ['source-over', 'Normal'], ['multiply', 'Adaptar (camiseta clara)'], ['screen', 'Adaptar (camiseta oscura)'], ['hard-light', 'Estampado intenso']];
-        const tryDesignThumb = t => { const it = tryItem(t.srcKey); return it ? `<img src="${it.src}" class="w-7 h-9 object-cover rounded border border-zinc-600" title="Diseño de esta camiseta">` : '<span class="text-[10px] text-zinc-600">—</span>'; };
+        // Diseño de cada lado: el frontal y el trasero pueden venir de camisetas distintas (t.dks = { front, back }).
+        const tryDesignOf = (t, side) => (t.dks && t.dks[side]) || t.srcKey;
+        const tryDesignDiffers = t => !!tryState.srcKey && TRY_SIDES.some(([sd]) => tryDesignOf(t, sd) !== tryState.srcKey);
+        const tryDesignThumbs = (t, big) => TRY_SIDES.map(([sd, label]) => {
+            const it = tryItem(tryDesignOf(t, sd)), cur = tryDesignOf(t, sd) === tryState.srcKey;
+            const sz = big ? 'w-11 h-14' : 'w-8 h-10';
+            return `<button data-dside="${sd}" class="relative shrink-0 ${sz} rounded overflow-hidden border-2 ${cur ? 'border-zinc-600' : 'border-pink-400'} hover:border-white cursor-pointer" title="Diseño ${label.toLowerCase()}${cur ? '' : ' (clic: poner aquí el diseño elegido ahora en el paso 1)'}">${it ? `<img src="${it.src}" class="w-full h-full object-cover pointer-events-none">` : ''}<span class="absolute bottom-0 inset-x-0 text-[7px] ${big ? 'text-[9px]' : ''} bg-black/75 text-white text-center font-bold">${sd === 'front' ? 'FRONT.' : 'TRAS.'}</span></button>`;
+        }).join('');
+        function tryWireDesignThumbs(root, t) {
+            root.querySelectorAll('[data-dside]').forEach(b => b.onclick = () => {
+                const sd = b.dataset.dside; if (!tryState.srcKey || tryDesignOf(t, sd) === tryState.srcKey) return;
+                tryPushUndo(); t.dks = { front: tryDesignOf(t, 'front'), back: tryDesignOf(t, 'back'), [sd]: tryState.srcKey }; tryAfterChange();
+            });
+        }
         async function tryRenderTargets() {
             const box = document.getElementById('try-targets'); if (!box) return;
             const item = tryItem(tryState.srcKey), hasAny = item && (item.designFront || item.designBack);
@@ -8108,8 +8138,8 @@
                             <div class="flex items-center gap-1 px-2 py-1"><span class="text-[9px] text-zinc-500">Tamaño</span><input type="range" min="8" max="95" class="flex-1 min-w-0 accent-pink-400"></div>
                         </div>`).join('')}</div>
                     <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-t border-zinc-800 bg-zinc-900/40">
-                        <span class="text-[9px] text-zinc-500 uppercase">Diseño</span>${tryDesignThumb(t)}
-                        ${tryState.srcKey && t.srcKey !== tryState.srcKey ? `<button data-act="usedesign" class="text-[10px] text-pink-300 hover:text-white font-bold" title="Poner en esta camiseta el diseño elegido ahora en el paso 1">↻ Usar el elegido</button>` : ''}
+                        <span class="text-[9px] text-zinc-500 uppercase">Diseño</span>${tryDesignThumbs(t)}
+                        ${tryDesignDiffers(t) ? `<button data-act="usedesign" class="text-[10px] text-pink-300 hover:text-white font-bold" title="Poner en esta camiseta el diseño elegido ahora en el paso 1">↻ Usar el elegido</button>` : ''}
                         <select data-act="blend" class="flex-1 min-w-[8rem] bg-zinc-900 text-white text-[11px] rounded-full px-2 py-0.5 border border-zinc-700" title="Fusión con la tela de esta camiseta">
                             ${TRY_BLENDS.map(([v, l]) => `<option value="${v}" ${(t.blend || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
                         </select>
@@ -8139,7 +8169,8 @@
                 card.querySelector('[data-act=send]').onclick = ev => trySendToPedido(t, ev.currentTarget);
                 card.querySelector('[data-act=wl]').onclick = ev => trySaveToWishlist(t, ev.currentTarget);
                 const ud = card.querySelector('[data-act=usedesign]');
-                if (ud) ud.onclick = () => { tryPushUndo(); t.srcKey = tryState.srcKey; tryAfterChange(); };
+                if (ud) ud.onclick = () => { tryPushUndo(); t.srcKey = tryState.srcKey; delete t.dks; tryAfterChange(); };
+                tryWireDesignThumbs(card, t);
                 const redrawCard = () => { card.querySelectorAll('[data-side]').forEach(el => tryDrawTarget(t, el.dataset.side, el.querySelector('canvas'))); card.querySelector('[data-act=reset]').classList.toggle('hidden', !(t.blend || t.opacity != null)); trySaveSession(); };
                 card.querySelector('[data-act=blend]').onchange = e => { tryPushUndo(); t.blend = e.target.value || null; redrawCard(); };
                 card.querySelector('[data-act=opac]').oninput = e => { tryPushUndoGesture('op' + t.key); t.opacity = +e.target.value; redrawCard(); };
