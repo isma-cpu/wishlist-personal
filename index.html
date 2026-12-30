@@ -405,7 +405,7 @@
                 <div class="flex items-center gap-2 flex-wrap">
                     <label class="flex items-center gap-1.5 text-[11px] text-zinc-400"><input id="try-src-only" type="checkbox" onchange="tryRenderSrcList()" class="accent-pink-400"> Solo los ya recortados ✂️</label>
                     <span id="try-src-count" class="text-[10px] text-zinc-500 ml-auto"></span>
-                    <span class="flex items-center gap-1 text-[10px] text-zinc-400" title="Tamaño de las miniaturas"><button onclick="tryThumbSize('src', -1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">−</button>🔍<button onclick="tryThumbSize('src', 1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">+</button></span>
+                    <button onclick="tryOpenBigPicker('src')" class="px-2.5 py-1 border border-pink-400/60 text-pink-300 text-[10px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer" title="Ver en grande para elegir">⤢ Ver en grande</button>
                 </div>
                 <div id="try-src-list" class="max-h-64 overflow-y-auto pr-1 space-y-2 resize-y"></div>
                 <div id="try-sides" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
@@ -436,8 +436,8 @@
                     <button onclick="tryExtPasteBtn(null)" class="px-3 py-1.5 border border-pink-400/60 text-pink-300 text-[11px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">📋 Pegar</button>
                     <input id="try-ext-file" type="file" accept="image/*" multiple class="hidden" onchange="tryExtFiles(this.files); this.value=''">
                 </div>
-                <div class="flex items-center gap-2 -mb-1"><span class="text-[10px] text-zinc-500">Camisetas donde probar</span><span class="ml-auto"></span><span class="flex items-center gap-1 text-[10px] text-zinc-400" title="Tamaño de las miniaturas"><button onclick="tryThumbSize('pick', -1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">−</button>🔍<button onclick="tryThumbSize('pick', 1)" class="w-6 h-6 rounded-full border border-zinc-600 hover:border-pink-400 text-white cursor-pointer">+</button></span></div>
-                <div id="try-picker" class="shrink-0 grid gap-2 pb-2 min-h-[5.5rem] max-h-72 overflow-y-auto pr-1"></div>
+                <div class="flex items-center gap-2 -mb-1"><span class="text-[10px] text-zinc-500">Camisetas donde probar</span><span class="ml-auto"></span><button onclick="tryOpenBigPicker('pick')" class="px-2.5 py-1 border border-pink-400/60 text-pink-300 text-[10px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer" title="Ver en grande para elegir">⤢ Ver en grande</button></div>
+                <div id="try-picker" class="shrink-0 flex gap-2 overflow-x-auto pb-2 min-h-[5.5rem]"></div>
                 <div id="try-targets" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));"></div>
             </div>
         </div>
@@ -7635,26 +7635,50 @@
             if (first) first.click(); else tryRenderTargets();
         };
         // Lista de todos los productos de la colección (y de sus subcolecciones), en rejilla para verlos todos a la vez.
-        // Tamaño de las miniaturas (diseños del paso 1 y camisetas del paso 2), recordado en este dispositivo.
-        const tryThumbs = { src: 3.6, pick: 4 };
-        try { Object.assign(tryThumbs, JSON.parse(localStorage.getItem('tryon_thumbs_v1') || '{}')); } catch (e) {}
-        const TRY_THUMB_STEPS = [3.6, 5, 7, 9, 12, 16];
-        window.tryThumbSize = function(which, dir) {
-            const cur = tryThumbs[which], i = TRY_THUMB_STEPS.findIndex(v => v >= cur - 0.01);
-            tryThumbs[which] = TRY_THUMB_STEPS[Math.max(0, Math.min(TRY_THUMB_STEPS.length - 1, (i < 0 ? 0 : i) + dir))];
-            try { localStorage.setItem('tryon_thumbs_v1', JSON.stringify(tryThumbs)); } catch (e) {}
-            if (which === 'src') tryRenderSrcList(); else tryRenderPicker();
+        // Ventana grande para elegir: 'src' = el producto con el diseño (paso 1), 'pick' = camisetas donde probar (paso 2).
+        window.tryOpenBigPicker = function(which) {
+            let ov = document.getElementById('try-big');
+            if (!ov) { ov = document.createElement('div'); ov.id = 'try-big'; ov.className = 'fixed inset-0 z-[265] bg-black flex flex-col'; document.body.appendChild(ov); }
+            ov.dataset.which = which;
+            const head = which === 'src'
+                ? `<span class="text-sm font-black text-pink-400 uppercase">1 · Elige el producto con el diseño</span><label class="flex items-center gap-1.5 text-xs text-zinc-400"><input data-b="only" type="checkbox" ${document.getElementById('try-src-only').checked ? 'checked' : ''} class="accent-pink-400"> Solo los ya recortados ✂️</label>`
+                : `<span class="text-sm font-black text-pink-400 uppercase">2 · Camisetas donde probar</span><select data-b="col" class="bg-zinc-900 text-white text-sm rounded-full px-3 py-1.5 border border-zinc-700 max-w-[22rem]">${document.getElementById('try-col-select').innerHTML}</select><span class="text-xs text-zinc-500">clic para añadir o quitar</span>`;
+            ov.innerHTML = `<div class="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-zinc-800">${head}
+                    <button data-b="x" class="ml-auto px-5 py-2 bg-pink-400 text-black text-sm font-black uppercase rounded-full cursor-pointer">${which === 'src' ? 'Cerrar ✕' : 'Listo ✓'}</button></div>
+                <div data-b="grid" class="flex-1 min-h-0 overflow-y-auto p-4"></div>`;
+            ov.classList.remove('hidden');
+            const close = () => ov.classList.add('hidden');
+            ov.querySelector('[data-b=x]').onclick = close;
+            const grid = ov.querySelector('[data-b=grid]');
+            const cell = 'grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));';
+            const paint = () => {
+                if (which === 'src') {
+                    const only = ov.querySelector('[data-b=only]').checked;
+                    grid.innerHTML = (tryState.srcGroups || []).map(([name, cid], gi) => {
+                        const prods = (db[cid] || []).map((it, i) => ({ key: cid + '|' + i, it })).filter(x => !only || x.it.designFront || x.it.designBack);
+                        if (!prods.length) return '';
+                        return `${gi ? `<div class="text-xs uppercase tracking-widest text-zinc-400 pt-4 pb-2">› ${escapeHtml(name)}</div>` : ''}<div class="${cell}">${prods.map(x => `<button data-k="${x.key}" class="relative aspect-[4/5] rounded-xl overflow-hidden border-4 ${x.key === tryState.srcKey ? 'border-pink-400' : 'border-zinc-800 hover:border-pink-400'} cursor-pointer"><img src="${x.it.src}" loading="lazy" class="w-full h-full object-cover pointer-events-none">${(x.it.designFront || x.it.designBack) ? '<span class="absolute top-1 right-1 text-base">✂️</span>' : ''}</button>`).join('')}</div>`;
+                    }).join('') || '<p class="text-zinc-500">No hay productos.</p>';
+                    grid.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { close(); const t = document.querySelector(`#try-src-list [data-try-src="${b.dataset.k}"]`); if (t) t.click(); else trySelectProduct(b.dataset.k); });
+                } else {
+                    const cid = ov.querySelector('[data-b=col]').value, items = db[cid] || [];
+                    grid.innerHTML = items.length ? `<div class="${cell}">${items.map((it, i) => { const on = tryState.targets.some(t => t.key === cid + '|' + i); return `<button data-i="${i}" class="relative aspect-[4/5] rounded-xl overflow-hidden border-4 ${on ? 'border-pink-400' : 'border-zinc-800 hover:border-pink-400'} cursor-pointer"><img src="${it.src}" loading="lazy" class="w-full h-full object-cover pointer-events-none">${on ? '<span class="absolute inset-0 bg-pink-400/30 flex items-center justify-center text-black text-4xl font-black">✓</span>' : ''}</button>`; }).join('')}</div>` : '<p class="text-zinc-500">Esta colección no tiene fotos.</p>';
+                    grid.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const t = document.querySelector(`#try-picker [data-try-pick="${b.dataset.i}"]`); if (t) t.click(); paint(); });
+                }
+            };
+            if (which === 'src') ov.querySelector('[data-b=only]').onchange = e => { document.getElementById('try-src-only').checked = e.target.checked; tryRenderSrcList(); paint(); };
+            else { const sel = ov.querySelector('[data-b=col]'); sel.value = document.getElementById('try-col-select').value; sel.onchange = () => { document.getElementById('try-col-select').value = sel.value; tryRenderPicker(); paint(); }; }
+            paint();
         };
         window.tryRenderSrcList = function() {
             const list = document.getElementById('try-src-list'), only = document.getElementById('try-src-only').checked;
-            list.classList.toggle('max-h-64', tryThumbs.src <= 5); list.classList.toggle('max-h-[70vh]', tryThumbs.src > 5);
             let total = 0;
             const html = (tryState.srcGroups || []).map(([name, cid], gi) => {
                 const prods = (db[cid] || []).map((it, i) => ({ key: cid + '|' + i, it })).filter(p => !only || p.it.designFront || p.it.designBack);
                 total += prods.length;
                 if (!prods.length) return '';
                 return `${gi ? `<div class="text-[10px] uppercase tracking-widest text-zinc-500 pt-1">› ${escapeHtml(name)}</div>` : ''}
-                    <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(${tryThumbs.src}rem, 1fr));">${prods.map(p => `<button data-try-src="${p.key}" class="relative aspect-[4/5] rounded-lg overflow-hidden border-2 ${p.key === tryState.srcKey ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${(p.it.related || []).length + 1} fotos"><img src="${p.it.src}" loading="lazy" class="w-full h-full object-cover pointer-events-none">${(p.it.designFront || p.it.designBack) ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}${(p.it.related || []).length ? `<span class="absolute bottom-0.5 left-0.5 text-[9px] bg-black/70 text-white rounded px-1">${(p.it.related || []).length + 1}</span>` : ''}</button>`).join('')}</div>`;
+                    <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr));">${prods.map(p => `<button data-try-src="${p.key}" class="relative aspect-[4/5] rounded-lg overflow-hidden border-2 ${p.key === tryState.srcKey ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${(p.it.related || []).length + 1} fotos"><img src="${p.it.src}" loading="lazy" class="w-full h-full object-cover pointer-events-none">${(p.it.designFront || p.it.designBack) ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}${(p.it.related || []).length ? `<span class="absolute bottom-0.5 left-0.5 text-[9px] bg-black/70 text-white rounded px-1">${(p.it.related || []).length + 1}</span>` : ''}</button>`).join('')}</div>`;
             }).join('');
             list.innerHTML = html || `<p class="text-zinc-500 text-sm">${only ? 'Aún no has recortado ningún diseño.' : 'Esta colección aún no tiene fotos.'}</p>`;
             document.getElementById('try-src-count').textContent = total + ' diseños';
@@ -7787,7 +7811,7 @@
             if (e.target.closest('#try-targets [data-side]') || e.target.closest('#try-zoom') || !e.target.closest('#try-modal')) return;
             tryActiveSide = null; tryMarkActive();
         }, true);
-        window.closeTryOn = function() { trySaveSession(true); tryActiveSide = null; document.body.classList.remove('try-open'); const z = document.getElementById('try-zoom'); if (z) z.classList.add('hidden'); const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
+        window.closeTryOn = function() { const bg = document.getElementById('try-big'); if (bg) bg.classList.add('hidden'); trySaveSession(true); tryActiveSide = null; document.body.classList.remove('try-open'); const z = document.getElementById('try-zoom'); if (z) z.classList.add('hidden'); const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
         async function trySelectProduct(key) {
             const it = tryItem(key); if (!it) return;
             tryState.srcKey = key; tryState.imgs = [it.src, ...(it.related || [])];
@@ -7961,9 +7985,7 @@
         window.tryRenderPicker = function() {
             const cid = document.getElementById('try-col-select').value, box = document.getElementById('try-picker');
             const items = db[cid] || [];
-            box.style.gridTemplateColumns = `repeat(auto-fill, minmax(${tryThumbs.pick}rem, 1fr))`;
-            box.classList.toggle('max-h-72', tryThumbs.pick <= 6); box.classList.toggle('max-h-[70vh]', tryThumbs.pick > 6);
-            box.innerHTML = items.length ? items.map((it, i) => { const on = tryState.targets.some(t => t.key === cid + '|' + i); return `<button data-try-pick="${i}" class="relative aspect-[4/5] rounded-lg overflow-hidden border-2 ${on ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${on ? 'Quitar de la prueba' : 'Probar el diseño en esta camiseta'}"><img src="${it.src}" class="w-full h-full object-cover pointer-events-none">${on ? '<span class="absolute inset-0 bg-pink-400/30 flex items-center justify-center text-black font-black">✓</span>' : ''}</button>`; }).join('')
+            box.innerHTML = items.length ? items.map((it, i) => { const on = tryState.targets.some(t => t.key === cid + '|' + i); return `<button data-try-pick="${i}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 ${on ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${on ? 'Quitar de la prueba' : 'Probar el diseño en esta camiseta'}"><img src="${it.src}" class="w-full h-full object-cover pointer-events-none">${on ? '<span class="absolute inset-0 bg-pink-400/30 flex items-center justify-center text-black font-black">✓</span>' : ''}</button>`; }).join('')
                 : '<p class="text-zinc-500 text-xs self-center">Esta colección no tiene fotos.</p>';
             box.querySelectorAll('[data-try-pick]').forEach(b => b.onclick = () => {
                 tryPushUndo();
