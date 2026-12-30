@@ -7552,7 +7552,7 @@
                     srcKey: tryState.srcKey, srcFp: tryFp((tryItem(tryState.srcKey) || {}).src),
                     pickCol: v('try-col-select').value,
                     opts: { rmbg: v('try-rmbg').checked, tol: v('try-tol').value, blend: v('try-blend').value, opacity: v('try-opacity').value, only: v('try-src-only').checked },
-                    targets: tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, fp: t.ext ? '' : tryFp(t.srcs[0]), srcs: t.ext ? t.srcs : null, idx: t.idx, pos: t.pos }))
+                    targets: tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, fp: t.ext ? '' : tryFp(t.srcs[0]), srcs: t.ext ? t.srcs : null, idx: t.idx, pos: t.pos, blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }))
                 };
                 localforage.setItem(TRY_SESSION_KEY, data).catch(() => {});
             };
@@ -7582,11 +7582,11 @@
                 if (o.opacity) v('try-opacity').value = o.opacity;
                 v('try-src-only').checked = !!o.only;
                 (saved.targets || []).forEach(st => {
-                    if (st.ext) { if (Array.isArray(st.srcs) && st.srcs.length) { tryState.targets.push({ key: st.key, ext: true, srcs: st.srcs, idx: st.idx, pos: st.pos, img: {} }); const n = +String(st.key).replace('ext-', ''); if (n > tryExtN) tryExtN = n; } return; }
+                    if (st.ext) { if (Array.isArray(st.srcs) && st.srcs.length) { tryState.targets.push({ key: st.key, ext: true, srcs: st.srcs, idx: st.idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} }); const n = +String(st.key).replace('ext-', ''); if (n > tryExtN) tryExtN = n; } return; }
                     const k = tryFindKey(st.key, st.fp); if (!k) return;
                     const [c, i] = k.split('|'), it = db[c][+i], srcs = [it.src, ...(it.related || [])];
                     const idx = { front: Math.min(st.idx.front || 0, srcs.length - 1), back: Math.min(st.idx.back || 0, srcs.length - 1) };
-                    tryState.targets.push({ key: k, srcs, idx, pos: st.pos, img: {} });
+                    tryState.targets.push({ key: k, srcs, idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} });
                 });
             }
             const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex'); document.body.classList.add('try-open');
@@ -7909,8 +7909,8 @@
             const d = await tryProcessed(side); if (!d) return;
             const p = t.pos[side], w = canvas.width * p.s, h = w * d.height / d.width;
             g.save();
-            g.globalAlpha = (+document.getElementById('try-opacity').value) / 100;
-            g.globalCompositeOperation = document.getElementById('try-blend').value;
+            g.globalAlpha = (+(t.opacity != null ? t.opacity : document.getElementById('try-opacity').value)) / 100;
+            g.globalCompositeOperation = t.blend || document.getElementById('try-blend').value;
             g.drawImage(d, canvas.width * p.x - w / 2, canvas.height * p.y - h / 2, w, h);
             g.restore();
         }
@@ -7939,6 +7939,35 @@
             let x = 0; cvs.forEach(c => { g.drawImage(c, x, (hh - c.height) / 2); x += c.width + gap; });
             return out.toDataURL('image/jpeg', 0.9);
         }
+        // Guardar la camiseta probada como producto nuevo en Camisetas de cantantes (o una subcolección):
+        // foto principal = frontal con el diseño, relacionada = trasera con el diseño.
+        window.trySaveToWishlist = function(t, btn) {
+            const col = structure.flatMap(g => g.collections).find(c => c.id === tryState.colId);
+            if (!col) return;
+            const dests = [[col.id, `📁 ${col.name} (sin subcolección)`], ...(col.subCols || []).map(x => [x.id, `› ${x.name}`])];
+            let menu = document.getElementById('try-send-menu');
+            if (!menu) { menu = document.createElement('div'); menu.id = 'try-send-menu'; menu.className = 'fixed z-[290] bg-zinc-950 border border-amber-400/60 rounded-xl shadow-xl p-1.5 flex flex-col min-w-[13rem]'; document.body.appendChild(menu); }
+            menu.innerHTML = `<div class="text-[10px] uppercase tracking-widest text-[#39FF14] font-bold px-2 py-1">¿En qué subcolección lo guardo?</div><div class="max-h-72 overflow-y-auto flex flex-col">` +
+                dests.map(([id, l]) => `<button data-d="${id}" class="text-left px-3 py-1.5 text-sm text-zinc-200 rounded-lg hover:bg-[#39FF14] hover:text-black cursor-pointer truncate">${escapeHtml(l)}</button>`).join('') + '</div>';
+            const r = btn.getBoundingClientRect();
+            menu.style.left = Math.max(8, Math.min(window.innerWidth - 260, r.left - 60)) + 'px'; menu.style.top = '0px'; menu.classList.remove('hidden');
+            const mh = menu.offsetHeight; menu.style.top = (r.top - mh - 6 > 8 ? r.top - mh - 6 : r.bottom + 6) + 'px';
+            const close = e => { if (!menu.contains(e.target)) { menu.classList.add('hidden'); document.removeEventListener('pointerdown', close, true); } };
+            setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+            menu.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
+                menu.classList.add('hidden'); document.removeEventListener('pointerdown', close, true);
+                const dest = b.dataset.d, front = await tryCompose(t, 'front'), back = await tryCompose(t, 'back');
+                if (!Array.isArray(db[dest])) db[dest] = [];
+                db[dest].unshift({ src: front, related: back !== front ? [back] : [], timestamp: Date.now(), nameNumber: '', patch: '' });
+                // los productos de esa lista se desplazan un puesto: actualizar las claves que usa el probador
+                const shift = k => { if (!k || k.indexOf('|') < 0) return k; const [c, i] = k.split('|'); return c === dest ? c + '|' + (+i + 1) : k; };
+                tryState.srcKey = shift(tryState.srcKey);
+                tryState.targets.forEach(x => { if (!x.ext) x.key = shift(x.key); });
+                saveDB();
+                tryRenderSrcList(); tryRenderPicker(); trySaveSession();
+                wlToast('✔ Guardada en ' + (dest === col.id ? col.name : ((col.subCols || []).find(x => x.id === dest) || {}).name || ''));
+            });
+        };
         // Enviar la camiseta probada a una plantilla de pedido (mismo flujo que "Enviar a pedido" de la wishlist).
         window.trySendToPedido = function(t, btn) {
             let menu = document.getElementById('try-send-menu');
@@ -7982,8 +8011,17 @@
                             <canvas class="block w-full cursor-move touch-none"></canvas>
                             <div class="flex items-center gap-1 px-2 py-1"><span class="text-[9px] text-zinc-500">Tamaño</span><input type="range" min="8" max="95" class="flex-1 min-w-0 accent-pink-400"></div>
                         </div>`).join('')}</div>
-                    <div class="flex items-center justify-end gap-3 px-2 py-1.5 border-t border-zinc-800">
+                    <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-t border-zinc-800 bg-zinc-900/40">
+                        <span class="text-[9px] text-zinc-500 uppercase">Esta camiseta:</span>
+                        <select data-act="blend" class="flex-1 min-w-[8rem] bg-zinc-900 text-white text-[11px] rounded-full px-2 py-0.5 border border-zinc-700" title="Fusión con la tela de esta camiseta">
+                            ${[['', 'Fusión: como arriba'], ['source-over', 'Normal'], ['multiply', 'Adaptar (camiseta clara)'], ['screen', 'Adaptar (camiseta oscura)'], ['hard-light', 'Estampado intenso']].map(([v, l]) => `<option value="${v}" ${(t.blend || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
+                        </select>
+                        <span class="text-[9px] text-zinc-500">Opacidad</span><input data-act="opac" type="range" min="30" max="100" value="${t.opacity != null ? t.opacity : document.getElementById('try-opacity').value}" class="w-24 accent-pink-400" title="Opacidad del diseño en esta camiseta">
+                        <button data-act="reset" class="text-[10px] text-zinc-500 hover:text-white ${t.blend || t.opacity != null ? '' : 'hidden'}" title="Volver a los ajustes generales">↺</button>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-3 px-2 py-1.5 border-t border-zinc-800">
                         ${t.ext ? `<span class="mr-auto text-[10px] text-pink-300 font-bold uppercase">📋 Foto de fuera</span><button data-act="addph" class="text-xs text-zinc-400 hover:text-white" title="Añadir otra foto (p. ej. la parte de atrás) a esta camiseta">➕ Foto trasera</button>` : ''}
+                        <button data-act="wl" class="text-xs font-bold text-[#39FF14] hover:text-white" title="Guardar esta prueba como producto en Camisetas de cantantes o una de sus subcolecciones">⭐ Guardar en Cantantes</button>
                         <button data-act="send" class="text-xs font-bold text-amber-300 hover:text-white" title="Añadir esta prueba a una plantilla de pedido">📦 Enviar a pedido</button>
                         <button data-act="zoom" class="text-xs text-zinc-400 hover:text-white" title="Ver frontal y trasera en grande (y editar el diseño)">🔍 Ampliar</button>
                         <button data-act="dl" class="text-xs text-zinc-400 hover:text-white" title="Descargar esta prueba (frontal + trasera)">⬇️ Descargar</button>
@@ -8006,6 +8044,11 @@
                 }
                 card.querySelector('[data-act=zoom]').onclick = () => tryZoom(t, null);
                 card.querySelector('[data-act=send]').onclick = ev => trySendToPedido(t, ev.currentTarget);
+                card.querySelector('[data-act=wl]').onclick = ev => trySaveToWishlist(t, ev.currentTarget);
+                const redrawCard = () => { card.querySelectorAll('[data-side]').forEach(el => tryDrawTarget(t, el.dataset.side, el.querySelector('canvas'))); card.querySelector('[data-act=reset]').classList.toggle('hidden', !(t.blend || t.opacity != null)); trySaveSession(); };
+                card.querySelector('[data-act=blend]').onchange = e => { t.blend = e.target.value || null; redrawCard(); };
+                card.querySelector('[data-act=opac]').oninput = e => { t.opacity = +e.target.value; redrawCard(); };
+                card.querySelector('[data-act=reset]').onclick = () => { t.blend = null; t.opacity = null; tryRenderTargets(); };
                 const addph = card.querySelector('[data-act=addph]');
                 if (addph) addph.onclick = () => tryExtPick({ t, side: 'back' });
                 card.querySelector('[data-act=rm]').onclick = () => { tryState.targets = tryState.targets.filter(x => x !== t); tryRenderPicker(); tryRenderTargets(); };
