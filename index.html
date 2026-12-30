@@ -7335,22 +7335,32 @@
         // Tabla de precios por cliente: consulta/edición rápida desde "Crear Pedido" (botón 💰), independiente
         // de la hoja en sí - solo un chuletario de referencia, no afecta a ninguna fila/precio de la plantilla.
         let pedidosPreciosClientes = {}; // { "NOMBRE CLIENTE": { fan, player, ... } }
-        const PRECIOS_CAMPOS = [
-            { key: 'fan', label: 'FAN' },
-            { key: 'player', label: 'PLAYER' },
-            { key: 'shortsFan', label: 'SHORTS FAN' },
-            { key: 'shortsPlayer', label: 'SHORTS PLAYER' },
-            { key: 'nba', label: 'NBA (DORSALES INCLUIDOS)' },
-            { key: 'conjCortosSinMangas', label: 'CONJUNTOS CORTOS / SIN MANGAS' },
-            { key: 'conjCortosNinos', label: 'CONJUNTOS CORTOS (NIÑOS)' },
-            { key: 'conjLargos', label: 'CONJUNTOS LARGOS' },
-            { key: 'cortavientos', label: 'CORTAVIENTOS / CHAQUETAS' },
-            { key: 'abrigos', label: 'ABRIGOS' },
-            { key: 'sudaderaEntreno', label: 'SUDADERA ENTRENAMIENTO' },
-            { key: 'sudaderaNormal', label: 'SUDADERA NORMAL' },
-            { key: 'parche', label: 'PARCHE' },
-            { key: 'personalizacion', label: 'PERSONALIZACIÓN' },
+        // Tipos de producto de las tablas de precios (clientes y proveedores). Algunos tienen desplegable con variantes
+        // (subs). Las claves de siempre no cambian (fan, player, conjLargos...) para no perder precios ya guardados.
+        const PRICE_TREE = [
+            { sec: 'ropa', title: 'Ropa', items: [
+                { key: 'fan', label: 'FAN', subs: [{ key: 'fanML', label: 'MANGA LARGA' }] },
+                { key: 'player', label: 'PLAYER / RETRO', subs: [{ key: 'playerML', label: 'MANGA LARGA' }] },
+                { key: 'shortsFan', label: 'SHORTS FAN' },
+                { key: 'shortsPlayer', label: 'SHORTS PLAYER' },
+                { key: 'nba', label: 'NBA (DORSALES INCLUIDOS)' },
+                { key: 'conjCortosSinMangas', label: 'CONJUNTOS CORTOS / SIN MANGAS' },
+                { key: 'conjCortosNinos', label: 'CONJUNTOS CORTOS (NIÑOS)' },
+                { key: 'conjLargos', label: 'CONJUNTOS LARGOS', subs: [{ key: 'conjLargosEntreno', label: 'ENTRENAMIENTO' }, { key: 'conjLargosCremallera', label: 'CON CREMALLERA' }, { key: 'conjLargosCremCapucha', label: 'CON CREMALLERA Y CAPUCHA' }] },
+                { key: 'cortavientos', label: 'CORTAVIENTOS' },
+                { key: 'abrigos', label: 'ABRIGOS' },
+                { id: 'sudadera', label: 'SUDADERA', subs: [{ key: 'sudaderaEntreno', label: 'ENTRENAMIENTO' }, { key: 'sudaderaNormal', label: 'SIN CAPUCHA' }, { key: 'sudaderaCapucha', label: 'CON CAPUCHA' }, { key: 'sudaderaDoble', label: 'CAPUCHA Y CAMISETA (DOBLE)' }] },
+            ] },
+            { sec: 'perso', title: 'Personalización y parche', items: [{ key: 'personalizacion', label: 'PERSONALIZACIÓN' }, { key: 'parche', label: 'PARCHE' }] },
+            { sec: 'gorras', title: 'Gorras, balaclava y calzado', provOnly: true, items: [{ key: 'gorras', label: 'GORRAS' }, { key: 'balaclava', label: 'BALACLAVA' }, { key: 'zapatos', label: 'ZAPATOS' }, { key: 'botas', label: 'BOTAS' }] },
         ];
+        const priceGroupId = it => it.key || ('grp:' + it.id);
+        // Lista plana {key,label} (las variantes como "PADRE · VARIANTE") de las secciones dadas.
+        const priceFlat = secs => secs.flatMap(sec => sec.items.flatMap(it => [...(it.key ? [{ key: it.key, label: it.label, gid: priceGroupId(it), sec: sec.sec }] : []), ...(it.subs || []).map(x => ({ key: x.key, label: it.label + ' · ' + x.label, gid: priceGroupId(it), sec: sec.sec }))]));
+        const PRECIOS_CAMPOS = priceFlat(PRICE_TREE.filter(x => !x.provOnly));
+        // "Player manga larga" y "Retro manga larga" eran dos precios: ahora uno solo ("Player / Retro · manga larga").
+        // Si solo había el de retro, se usa ese (el dato antiguo no se borra).
+        function priceValuesCompat(v) { const o = { ...(v || {}) }; if (!String(o.playerML || '').trim() && String(o.retroML || '').trim()) o.playerML = o.retroML; return o; }
         function savePreciosClientes() { try { localStorage.setItem('pedidos_precios_clientes_v1', JSON.stringify(pedidosPreciosClientes)); } catch (e) {} mirrorSettings(); }
         // Modo "cliente" (precios por cliente, como siempre) o "proveedor": los mismos precios de las fichas de la pestaña
         // 🏭 Proveedores - lo que se cambia aquí se cambia en la ficha y al revés (es el mismo dato).
@@ -7359,9 +7369,45 @@
         let showHiddenPrices = false;
         const priceHiddenList = () => (pOrders && Array.isArray(pOrders.hiddenPriceFields)) ? pOrders.hiddenPriceFields : [];
         const isPriceHidden = k => priceHiddenList().includes(k);
+        const ICON_EYE = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+        const ICON_EYE_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19C5 19 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.6 9.6 0 0 1 12 5c7 0 11 7 11 7a18.6 18.6 0 0 1-2.2 3.2"/><path d="M14.1 14.2a3 3 0 0 1-4.2-4.3"/><path d="M1 1l22 22"/></svg>';
         const priceHideBtn = (key, extraCls) => isPriceHidden(key)
-            ? `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 text-[10px] text-emerald-400 hover:text-white cursor-pointer ${extraCls || ''}" title="Volver a mostrar este tipo de producto">👁 Mostrar</button>`
-            : `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 text-xs opacity-40 hover:opacity-100 cursor-pointer ${extraCls || ''}" title="Esconder este tipo de producto">🙈</button>`;
+            ? `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 inline-flex items-center gap-1 text-[10px] text-emerald-400 hover:text-white cursor-pointer ${extraCls || ''}" title="Volver a mostrar">${ICON_EYE_OFF} Mostrar</button>`
+            : `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 inline-flex items-center text-zinc-500 hover:text-white cursor-pointer ${extraCls || ''}" title="Esconder">${ICON_EYE}</button>`;
+        // Desplegables abiertos (solo en esta sesión). Las variantes se pintan siempre (ocultas si el desplegable está
+        // cerrado) para no perder lo escrito al guardar la ficha.
+        const priceOpenGroups = new Set();
+        window.togglePriceGroup = function(gid) { if (priceOpenGroups.has(gid)) priceOpenGroups.delete(gid); else priceOpenGroups.add(gid); priceRerenderOpen(); };
+        // HTML del árbol de precios. mkInput(key) devuelve el <input> de ese precio; o.accent = color del tema.
+        function priceTreeHTML(sections, mkInput, o) {
+            let hiddenCount = 0;
+            const showH = showHiddenPrices;
+            const html = sections.map(sec => {
+                const secKey = 'sec:' + sec.sec, secHid = isPriceHidden(secKey); if (secHid) hiddenCount++;
+                const items = sec.items.map(it => {
+                    const gid = priceGroupId(it), hid = isPriceHidden(gid); if (hid) hiddenCount++;
+                    const subs = it.subs || [], open = priceOpenGroups.has(gid);
+                    const toggle = subs.length ? `<button type="button" onclick="togglePriceGroup('${gid}')" class="shrink-0 text-[10px] font-bold ${o.accent} hover:text-white cursor-pointer px-1" title="${open ? 'Cerrar' : 'Ver'} variantes">${open ? '▴' : '▾'} ${subs.length}</button>` : '';
+                    const lbl = subs.length ? `<button type="button" onclick="togglePriceGroup('${gid}')" class="text-left text-xs text-zinc-300 uppercase flex-1 cursor-pointer hover:text-white">${it.label}</button>` : `<label class="text-xs text-zinc-300 uppercase flex-1">${it.label}</label>`;
+                    const subRows = subs.map(x => {
+                        const sh = isPriceHidden(x.key); if (sh) hiddenCount++;
+                        return `<div class="flex items-center justify-between gap-2 ${sh && !showH ? 'hidden' : ''} ${sh ? 'opacity-50' : ''}">
+                            <label class="text-[11px] text-zinc-400 uppercase flex-1">↳ ${x.label}</label>${priceHideBtn(x.key)}${mkInput(x.key)}</div>`;
+                    }).join('');
+                    return `<div class="${hid && !showH ? 'hidden' : ''} ${hid ? 'opacity-50' : ''}">
+                        <div class="flex items-center justify-between gap-2">${lbl}${toggle}${priceHideBtn(gid)}${it.key ? mkInput(it.key) : '<span class="w-24 shrink-0"></span>'}</div>
+                        ${subs.length ? `<div class="${open ? '' : 'hidden'} mt-1.5 ml-2 pl-3 border-l ${o.border} space-y-1.5">${subRows}</div>` : ''}
+                    </div>`;
+                }).join('');
+                return `<div class="${o.secCls || ''} ${secHid && !showH ? 'hidden' : ''} ${secHid ? 'opacity-50' : ''}">
+                    <div class="flex items-center gap-2 mb-2"><span class="text-[10px] ${o.accent} uppercase tracking-widest font-bold flex-1">${sec.title}</span>${priceHideBtn(secKey)}</div>
+                    <div class="${o.gridCls || 'space-y-2'}">${items}</div>
+                </div>`;
+            }).join('');
+            return { html, hiddenCount };
+        }
+        // ¿Se muestra este precio en las tarjetas? (ni él, ni su grupo, ni su sección escondidos)
+        const priceShown = c => !isPriceHidden(c.key) && !isPriceHidden(c.gid) && !isPriceHidden('sec:' + c.sec);
         const priceHiddenFooter = (count, cls) => count ? `<button type="button" onclick="toggleShowHiddenPrices()" class="w-full text-center text-[11px] ${cls || 'text-zinc-500'} hover:text-white cursor-pointer pt-2">${showHiddenPrices ? '▴ Ocultar los escondidos' : `▾ Ver escondidos (${count})`}</button>` : '';
         async function savePriceHidden() { try { await localforage.setItem('pedido_orders_v2', pOrders); } catch (e) {} zsTouch(); }
         window.togglePriceHidden = function(key) {
@@ -7420,17 +7466,6 @@
         };
         function renderPreciosClienteFields() {
             const el = document.getElementById('precios-cliente-fields');
-            let hiddenCount = 0;
-            const row = f => {
-                const hid = isPriceHidden(f.key);
-                if (hid) { hiddenCount++; if (!showHiddenPrices) return ''; }
-                return `
-                <div class="flex items-center justify-between gap-2 ${hid ? 'opacity-50' : ''}">
-                    <label class="text-xs text-zinc-300 uppercase flex-1">${f.label}</label>
-                    ${priceHideBtn(f.key)}
-                    <input type="text" data-precio-key="${f.key}" oninput="savePrecioClienteField('${f.key}', this.value)" placeholder="—" class="w-24 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-emerald-400/30 focus:outline-none focus:border-emerald-400">
-                </div>`;
-            };
             const extra = (label, key, unit) => `
                 <div class="border-t border-zinc-800 my-3"></div>
                 <div class="flex items-center justify-between gap-2">
@@ -7440,18 +7475,16 @@
                         <span class="text-[10px] text-zinc-500 uppercase whitespace-nowrap">${unit}</span>
                     </div>
                 </div>`;
-            if (preciosModo === 'proveedor') {
-                el.innerHTML = PROV_PRECIO_SECCIONES.map(sec => { const rows = sec.campos.map(row).join(''); return rows ? `<div class="text-[10px] text-emerald-400 uppercase tracking-widest font-bold pt-2">${sec.title}</div>` + rows : ''; }).join('')
-                    + priceHiddenFooter(hiddenCount) + extra('Envío gratis cada', 'envioGratisCada', 'productos');
-            } else {
-                el.innerHTML = PRECIOS_CAMPOS.map(row).join('') + priceHiddenFooter(hiddenCount) + extra('Incluye 1 camiseta gratis cada', 'gratisCada', 'pedidos');
-            }
+            const mkInput = key => `<input type="text" data-precio-key="${key}" oninput="savePrecioClienteField('${key}', this.value)" placeholder="—" class="w-24 shrink-0 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-emerald-400/30 focus:outline-none focus:border-emerald-400">`;
+            const prov = preciosModo === 'proveedor';
+            const t = priceTreeHTML(PRICE_TREE.filter(x => prov || !x.provOnly), mkInput, { accent: 'text-emerald-400', border: 'border-emerald-400/30', secCls: 'pt-3' });
+            el.innerHTML = t.html + priceHiddenFooter(t.hiddenCount) + (prov ? extra('Envío gratis cada', 'envioGratisCada', 'productos') : extra('Incluye 1 camiseta gratis cada', 'gratisCada', 'pedidos'));
         }
         window.loadPreciosClienteForm = function() {
             const v = document.getElementById('precios-cliente-select').value;
             let data;
-            if (preciosModo === 'proveedor') { const f = proveedoresFichas.find(x => x.id === v) || {}; data = { ...(f.precios || {}), envioGratisCada: f.envioGratisCada || '' }; }
-            else data = pedidosPreciosClientes[v] || {};
+            if (preciosModo === 'proveedor') { const f = proveedoresFichas.find(x => x.id === v) || {}; data = { ...priceValuesCompat(f.precios), envioGratisCada: f.envioGratisCada || '' }; }
+            else data = priceValuesCompat(pedidosPreciosClientes[v]);
             document.querySelectorAll('#precios-cliente-fields [data-precio-key]').forEach(inp => {
                 inp.value = data[inp.dataset.precioKey] || '';
             });
@@ -7720,13 +7753,7 @@
         // ============ PESTAÑA PROVEEDORES: fichas (contacto, PayPal, precios). Independiente de los proveedores de los pedidos. ============
         let proveedoresFichas = [];
         try { const raw = JSON.parse(localStorage.getItem('proveedores_fichas_v1') || '[]'); if (Array.isArray(raw)) proveedoresFichas = raw; } catch (e) {}
-        const _pc = k => PRECIOS_CAMPOS.find(c => c.key === k);
-        const PROV_PRECIO_SECCIONES = [
-            { title: 'Ropa', campos: [_pc('fan'), _pc('player'), { key: 'fanML', label: 'FAN MANGA LARGA' }, { key: 'playerML', label: 'PLAYER MANGA LARGA' }, { key: 'retroML', label: 'RETRO MANGA LARGA' },
-                ...PRECIOS_CAMPOS.filter(c => !['fan', 'player', 'parche', 'personalizacion'].includes(c.key))] },
-            { title: 'Personalización y parche', campos: [_pc('personalizacion'), _pc('parche')] },
-            { title: 'Gorras, balaclava y calzado', campos: [{ key: 'gorras', label: 'GORRAS' }, { key: 'balaclava', label: 'BALACLAVA' }, { key: 'zapatos', label: 'ZAPATOS' }, { key: 'botas', label: 'BOTAS' }] },
-        ];
+        const PROV_PRECIO_SECCIONES = PRICE_TREE.map(sec => ({ title: sec.title, campos: priceFlat([sec]) }));
         const PROV_PRECIOS_CAMPOS = PROV_PRECIO_SECCIONES.flatMap(x => x.campos);
         const PROV_OTROS_SUGERENCIAS = ['Correo de contacto', 'Enlace Yupoo', 'Contraseña Yupoo', 'Telegram', 'Instagram', 'Web'];
         const provIsSecret = label => /contrase|password|clave|pass\b/i.test(label || '');
@@ -7809,8 +7836,9 @@
             if (!shown.length) { list.innerHTML = '<p class="text-zinc-500 text-sm col-span-full">Ninguna ficha coincide con la búsqueda.</p>'; return; }
             list.innerHTML = shown.map(({ f, i }) => {
                 const wa = String(f.whatsapp || '').replace(/[^\d]/g, '');
+                const fp = priceValuesCompat(f.precios);
                 const precios = PROV_PRECIO_SECCIONES.map(sec => {
-                    const rows = sec.campos.filter(c => !isPriceHidden(c.key) && f.precios && String(f.precios[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(f.precios[c.key])}</span></div>`).join('');
+                    const rows = sec.campos.filter(c => priceShown(c) && String(fp[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(fp[c.key])}</span></div>`).join('');
                     return rows ? `<div class="text-[9px] text-violet-300 uppercase tracking-widest font-bold pt-1">${sec.title}</div>${rows}` : '';
                 }).join('');
                 const otros = (f.otros || []).filter(o => o && String(o.valor || '').trim()).map(o => {
@@ -7866,25 +7894,12 @@
             const o = {}; document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { o[inp.dataset.provPrecio] = inp.value; }); return o;
         }
         function provRenderEditorPrices(values) {
-            let hiddenCount = 0;
             const box = document.getElementById('prov-f-precios');
-            box.innerHTML = PROV_PRECIO_SECCIONES.map(sec => {
-                const cells = sec.campos.map(c => {
-                    const hid = isPriceHidden(c.key); if (hid) hiddenCount++;
-                    const show = !hid || showHiddenPrices;
-                    return `<div class="flex items-center justify-between gap-2 ${show ? '' : 'hidden'} ${hid ? 'opacity-50' : ''}">
-                            <label class="text-xs text-zinc-300 uppercase flex-1">${c.label}</label>
-                            ${priceHideBtn(c.key)}
-                            <input data-prov-precio="${c.key}" placeholder="—" class="w-24 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">
-                        </div>`;
-                });
-                const visible = sec.campos.some(c => !isPriceHidden(c.key) || showHiddenPrices);
-                return `<div class="border border-zinc-800 rounded-xl p-3 ${visible ? '' : 'hidden'}">
-                    <div class="text-[10px] text-violet-300 uppercase tracking-widest font-bold mb-2">${sec.title}</div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2">${cells.join('')}</div>
-                </div>`;
-            }).join('') + priceHiddenFooter(hiddenCount, 'text-violet-300');
-            box.querySelectorAll('[data-prov-precio]').forEach(inp => { inp.value = values[inp.dataset.provPrecio] || ''; });
+            const mkInput = key => `<input data-prov-precio="${key}" placeholder="—" class="w-24 shrink-0 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">`;
+            const t = priceTreeHTML(PRICE_TREE, mkInput, { accent: 'text-violet-300', border: 'border-violet-400/30', secCls: 'border border-zinc-800 rounded-xl p-3', gridCls: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 items-start' });
+            box.innerHTML = t.html + priceHiddenFooter(t.hiddenCount, 'text-violet-300');
+            const v = priceValuesCompat(values);
+            box.querySelectorAll('[data-prov-precio]').forEach(inp => { inp.value = v[inp.dataset.provPrecio] || ''; });
         }
         window.openProvEditor = function(id) {
             provEditingId = id;
@@ -7905,8 +7920,9 @@
         };
         window.closeProvEditor = function() { const m = document.getElementById('prov-editor'); m.classList.add('hidden'); m.classList.remove('flex'); provEditingId = null; };
         window.saveProvEditor = function() {
-            const precios = {};
-            document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { const v = inp.value.trim(); if (v) precios[inp.dataset.provPrecio] = v; });
+            const prev = provEditingId && proveedoresFichas.find(x => x.id === provEditingId);
+            const precios = { ...((prev && prev.precios) || {}) }; // conserva precios que no están en el formulario (p. ej. retroML antiguo)
+            document.querySelectorAll('#prov-f-precios [data-prov-precio]').forEach(inp => { const v = inp.value.trim(); if (v) precios[inp.dataset.provPrecio] = v; else delete precios[inp.dataset.provPrecio]; });
             const data = {
                 nombre: document.getElementById('prov-f-nombre').value.trim(),
                 whatsapp: document.getElementById('prov-f-whatsapp').value.trim(),
