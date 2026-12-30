@@ -98,6 +98,8 @@
         /* Velocidad: las tarjetas de fotos que quedan fuera de la pantalla no se pintan hasta acercarse a ellas. */
         .image-card-draggable, .lib-card { content-visibility: auto; contain-intrinsic-size: auto 180px; }
         .cell-missing-flash { animation: cellMissingPulse 0.8s ease-in-out 5; }
+        /* Con el probador de diseños abierto, las ventanas de "enviar a pedido" y avisos van por encima de él */
+        body.try-open #send-to-pedido-modal, body.try-open #send-to-pedido-details-modal, body.try-open #lib-picker-modal, body.try-open #confirm-notice-modal { z-index: 280 !important; }
     </style>
 </head>
 <body class="font-sans min-h-screen selection:bg-[#39FF14] selection:text-black">
@@ -7538,7 +7540,7 @@
         const tryDesignKey = side => side === 'front' ? 'designFront' : 'designBack';
         window.openTryOn = function(colId) {
             tryState.colId = colId; tryState.targets = []; tryState.cache = {}; tryState.srcKey = null;
-            const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+            const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex'); document.body.classList.add('try-open');
             document.body.style.overflow = 'hidden';
             const col = structure.flatMap(g => g.collections).find(c => c.id === colId);
             const ids = [colId, ...((col && col.subCols) || []).map(x => x.id)];
@@ -7634,20 +7636,31 @@
         // Vista ampliada de una camiseta de prueba (las 2 caras, o solo una), a más resolución. Clic en la foto = acercar más.
         window.tryZoom = async function(t, onlySide) {
             let ov = document.getElementById('try-zoom');
-            if (!ov) { ov = document.createElement('div'); ov.id = 'try-zoom'; ov.className = 'fixed inset-0 z-[260] bg-black/95 flex flex-col'; document.body.appendChild(ov); }
-            ov.innerHTML = `<div class="flex items-center gap-3 px-4 py-2 border-b border-zinc-800"><span class="text-sm font-black text-pink-400 uppercase">🔍 Vista ampliada</span><span class="text-[11px] text-zinc-500">clic en una foto para acercar más</span><button data-z="x" class="ml-auto px-4 py-1.5 bg-pink-400 text-black text-xs font-black uppercase rounded-full cursor-pointer">Cerrar ✕</button></div>
+            if (!ov) { ov = document.createElement('div'); ov.id = 'try-zoom'; ov.className = 'fixed inset-0 z-[260] bg-black flex flex-col'; document.body.appendChild(ov); }
+            ov.innerHTML = `<div class="flex flex-wrap items-center gap-3 px-4 py-2 border-b border-zinc-800"><span class="text-sm font-black text-pink-400 uppercase">🔍 Vista ampliada</span><span class="text-[11px] text-zinc-500">arrastra el diseño para moverlo · rueda o el control para el tamaño · 🔎 para acercar más</span>
+                <button data-z="send" class="ml-auto px-4 py-1.5 border border-amber-400/70 text-amber-300 text-xs font-black uppercase rounded-full hover:bg-amber-400 hover:text-black cursor-pointer">📦 Enviar a pedido</button>
+                <button data-z="x" class="px-4 py-1.5 bg-pink-400 text-black text-xs font-black uppercase rounded-full cursor-pointer">Cerrar ✕</button></div>
                 <div data-z="box" class="flex-1 min-h-0 flex gap-3 p-3 overflow-auto"></div>`;
             ov.classList.remove('hidden');
-            ov.querySelector('[data-z=x]').onclick = () => ov.classList.add('hidden');
+            ov.querySelector('[data-z=x]').onclick = () => { ov.classList.add('hidden'); tryRenderTargets(); };
+            ov.querySelector('[data-z=send]').onclick = ev => trySendToPedido(t, ev.currentTarget);
             const box = ov.querySelector('[data-z=box]');
             for (const [side, label] of TRY_SIDES.filter(([x]) => !onlySide || x === onlySide)) {
-                const cell = document.createElement('div'); cell.className = 'flex-1 min-w-0 flex flex-col items-center overflow-auto';
-                cell.innerHTML = `<div class="text-xs font-black text-pink-300 uppercase mb-1">${label}</div>`;
-                const cv = document.createElement('canvas'); await tryDrawTarget(t, side, cv, 2000);
-                const img = new Image(); img.src = cv.toDataURL('image/png'); img.dataset.zoomSide = side;
-                img.className = 'max-w-full max-h-[calc(100vh-7rem)] object-contain cursor-zoom-in rounded-lg';
-                img.onclick = () => { const big = img.dataset.big !== '1'; img.dataset.big = big ? '1' : ''; img.style.maxWidth = big ? 'none' : ''; img.style.maxHeight = big ? 'none' : ''; img.style.width = big ? (cv.width * 1.5) + 'px' : ''; img.style.cursor = big ? 'zoom-out' : 'zoom-in'; };
-                cell.appendChild(img); box.appendChild(cell);
+                const cell = document.createElement('div'); cell.className = 'flex-1 min-w-0 flex flex-col items-center overflow-auto'; cell.dataset.zoomSide = side;
+                cell.innerHTML = `<div class="w-full flex items-center gap-2 mb-1"><span class="text-xs font-black text-pink-300 uppercase">${label}</span>
+                        ${t.srcs.length > 1 ? `<button data-z="swap" class="text-[11px] text-zinc-400 hover:text-white">🔄 ${t.idx[side] + 1}/${t.srcs.length}</button>` : ''}
+                        <span class="text-[10px] text-zinc-500 ml-auto">Tamaño</span><input data-z="size" type="range" min="8" max="95" class="w-40 accent-pink-400">
+                        <button data-z="mag" class="text-[11px] text-zinc-400 hover:text-white" title="Acercar / alejar">🔎</button></div>`;
+                const cv = document.createElement('canvas'); cv.className = 'shrink-0 cursor-move touch-none rounded-lg';
+                cell.appendChild(cv); box.appendChild(cell);
+                await tryDrawTarget(t, side, cv, 2000);
+                // ocupar el espacio disponible (también si la foto es pequeña)
+                const fit = () => { if (cv.dataset.big === '1') return; const aw = cell.clientWidth, ah = window.innerHeight - 130, k = Math.min(aw / cv.width, ah / cv.height); cv.style.width = Math.round(cv.width * k) + 'px'; cv.style.height = Math.round(cv.height * k) + 'px'; };
+                fit(); cv._fit = fit;
+                tryWireTargetCanvas(t, side, cv, cell.querySelector('[data-z=size]'), 2000);
+                cell.querySelector('[data-z=mag]').onclick = () => { const big = cv.dataset.big !== '1'; if (big) { const w = parseFloat(cv.style.width) * 2, h = parseFloat(cv.style.height) * 2; cv.dataset.big = '1'; cv.style.width = w + 'px'; cv.style.height = h + 'px'; } else { cv.dataset.big = ''; fit(); } };
+                const sw = cell.querySelector('[data-z=swap]');
+                if (sw) sw.onclick = async () => { t.idx[side] = (t.idx[side] + 1) % t.srcs.length; sw.textContent = `🔄 ${t.idx[side] + 1}/${t.srcs.length}`; cv.dataset.big = ''; await tryDrawTarget(t, side, cv, 2000); fit(); };
             }
         };
         document.addEventListener('pointerdown', e => {
@@ -7655,7 +7668,7 @@
             if (e.target.closest('#try-targets [data-side]') || e.target.closest('#try-zoom') || !e.target.closest('#try-modal')) return;
             tryActiveSide = null; tryMarkActive();
         }, true);
-        window.closeTryOn = function() { tryActiveSide = null; const z = document.getElementById('try-zoom'); if (z) z.classList.add('hidden'); const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
+        window.closeTryOn = function() { tryActiveSide = null; document.body.classList.remove('try-open'); const z = document.getElementById('try-zoom'); if (z) z.classList.add('hidden'); const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
         async function trySelectProduct(key) {
             const it = tryItem(key); if (!it) return;
             tryState.srcKey = key; tryState.imgs = [it.src, ...(it.related || [])]; tryState.bg = {}; tryState.cache = {};
@@ -7834,6 +7847,51 @@
             g.drawImage(d, canvas.width * p.x - w / 2, canvas.height * p.y - h / 2, w, h);
             g.restore();
         }
+        // Mover (arrastrar) y cambiar el tamaño (rueda o control) del diseño sobre una camiseta de prueba.
+        function tryWireTargetCanvas(t, side, cv, range, maxDim, onChange) {
+            const redraw = () => { tryDrawTarget(t, side, cv, maxDim); if (onChange) onChange(); };
+            range.value = Math.round(t.pos[side].s * 100);
+            range.oninput = () => { t.pos[side].s = range.value / 100; redraw(); };
+            cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); redraw(); }, { passive: false });
+            let drag = null;
+            cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+            cv.addEventListener('pointermove', e => {
+                if (!drag) return; const b = cv.getBoundingClientRect(), p = t.pos[side];
+                p.x = Math.max(0, Math.min(1, p.x + (e.clientX - drag.x) / b.width)); p.y = Math.max(0, Math.min(1, p.y + (e.clientY - drag.y) / b.height));
+                drag = { x: e.clientX, y: e.clientY }; redraw();
+            });
+            cv.addEventListener('pointerup', () => { drag = null; });
+        }
+        // Imagen final de una prueba: 'both' = frontal y trasera juntas, o solo un lado. Devuelve un dataURL JPEG.
+        async function tryCompose(t, which) {
+            const sides = which === 'both' ? ['front', 'back'] : [which], cvs = [];
+            for (const sd of sides) { const c = document.createElement('canvas'); await tryDrawTarget(t, sd, c, 1000); cvs.push(c); }
+            const gap = cvs.length > 1 ? 20 : 0, hh = Math.max(...cvs.map(c => c.height));
+            const out = document.createElement('canvas'); out.width = cvs.reduce((a, c) => a + c.width, 0) + gap * (cvs.length - 1); out.height = hh;
+            const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, out.width, out.height);
+            let x = 0; cvs.forEach(c => { g.drawImage(c, x, (hh - c.height) / 2); x += c.width + gap; });
+            return out.toDataURL('image/jpeg', 0.9);
+        }
+        // Enviar la camiseta probada a una plantilla de pedido (mismo flujo que "Enviar a pedido" de la wishlist).
+        window.trySendToPedido = function(t, btn) {
+            let menu = document.getElementById('try-send-menu');
+            if (!menu) { menu = document.createElement('div'); menu.id = 'try-send-menu'; menu.className = 'fixed z-[290] bg-zinc-950 border border-amber-400/60 rounded-xl shadow-xl p-1.5 flex flex-col min-w-[13rem]'; document.body.appendChild(menu); }
+            menu.innerHTML = `<div class="text-[10px] uppercase tracking-widest text-amber-400 font-bold px-2 py-1">¿Qué foto envío?</div>` +
+                [['both', '🖼️ Frontal y trasera juntas'], ['front', 'Solo la frontal'], ['back', 'Solo la trasera']].map(([k, l]) => `<button data-w="${k}" class="text-left px-3 py-1.5 text-sm text-zinc-200 rounded-lg hover:bg-amber-400 hover:text-black cursor-pointer">${l}</button>`).join('');
+            const r = btn.getBoundingClientRect();
+            menu.style.left = Math.max(8, Math.min(window.innerWidth - 220, r.left - 60)) + 'px'; menu.style.top = '0px'; menu.classList.remove('hidden');
+            const mh = menu.offsetHeight; menu.style.top = (r.top - mh - 6 > 8 ? r.top - mh - 6 : r.bottom + 6) + 'px';
+            const close = e => { if (!menu.contains(e.target)) { menu.classList.add('hidden'); document.removeEventListener('pointerdown', close, true); } };
+            setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+            menu.querySelectorAll('[data-w]').forEach(b => b.onclick = async () => {
+                menu.classList.add('hidden'); document.removeEventListener('pointerdown', close, true);
+                if (!pOrders.sheets || !pOrders.sheets.length) { openConfirmNotice('No tienes ninguna plantilla de pedido. Crea una en "📦 Crear Pedido".', () => {}, null, { confirmLabel: 'ENTENDIDO' }); return; }
+                const src = await tryCompose(t, b.dataset.w);
+                sendToPedidoCtx = { src, wishlistColId: null, wishlistIndex: null, selectedSheetId: null, patchSrc: '' };
+                renderSendPedidoSheetList();
+                document.getElementById('send-to-pedido-modal').classList.remove('hidden');
+            });
+        };
         async function tryRenderTargets() {
             const box = document.getElementById('try-targets'); if (!box) return;
             const item = tryItem(tryState.srcKey), hasAny = item && (item.designFront || item.designBack);
@@ -7858,26 +7916,17 @@
                         </div>`).join('')}</div>
                     <div class="flex items-center justify-end gap-3 px-2 py-1.5 border-t border-zinc-800">
                         ${t.ext ? `<span class="mr-auto text-[10px] text-pink-300 font-bold uppercase">📋 Foto de fuera</span><button data-act="addph" class="text-xs text-zinc-400 hover:text-white" title="Añadir otra foto (p. ej. la parte de atrás) a esta camiseta">➕ Foto trasera</button>` : ''}
-                        <button data-act="zoom" class="text-xs text-zinc-400 hover:text-white" title="Ver frontal y trasera en grande">🔍 Ampliar</button>
+                        <button data-act="send" class="text-xs font-bold text-amber-300 hover:text-white" title="Añadir esta prueba a una plantilla de pedido">📦 Enviar a pedido</button>
+                        <button data-act="zoom" class="text-xs text-zinc-400 hover:text-white" title="Ver frontal y trasera en grande (y editar el diseño)">🔍 Ampliar</button>
                         <button data-act="dl" class="text-xs text-zinc-400 hover:text-white" title="Descargar esta prueba (frontal + trasera)">⬇️ Descargar</button>
                         <button data-act="rm" class="del-x-btn" title="Quitar de la prueba">✕</button>
                     </div>`;
                 box.appendChild(card);
                 for (const [side] of TRY_SIDES) {
                     const el = card.querySelector(`[data-side="${side}"]`), cv = el.querySelector('canvas'), range = el.querySelector('input');
-                    range.value = Math.round(t.pos[side].s * 100);
                     await tryDrawTarget(t, side, cv);
                     if (gen !== tryState.renderGen) { card.remove(); return; }
-                    range.oninput = () => { t.pos[side].s = range.value / 100; tryDrawTarget(t, side, cv); };
-                    cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); tryDrawTarget(t, side, cv); }, { passive: false });
-                    let drag = null;
-                    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
-                    cv.addEventListener('pointermove', e => {
-                        if (!drag) return; const b = cv.getBoundingClientRect(), p = t.pos[side];
-                        p.x = Math.max(0, Math.min(1, p.x + (e.clientX - drag.x) / b.width)); p.y = Math.max(0, Math.min(1, p.y + (e.clientY - drag.y) / b.height));
-                        drag = { x: e.clientX, y: e.clientY }; tryDrawTarget(t, side, cv);
-                    });
-                    cv.addEventListener('pointerup', () => { drag = null; });
+                    tryWireTargetCanvas(t, side, cv, range);
                     el.addEventListener('pointerdown', () => { tryActiveSide = { t, side }; tryMarkActive(); }, true);
                     el.addEventListener('dragover', e => e.preventDefault());
                     el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); tryExtTarget = { t, side }; tryExtFiles(e.dataTransfer.files); });
@@ -7888,6 +7937,7 @@
                     if (sw) sw.onclick = () => { t.idx[side] = (t.idx[side] + 1) % t.srcs.length; sw.textContent = `🔄 ${t.idx[side] + 1}/${t.srcs.length}`; tryDrawTarget(t, side, cv); };
                 }
                 card.querySelector('[data-act=zoom]').onclick = () => tryZoom(t, null);
+                card.querySelector('[data-act=send]').onclick = ev => trySendToPedido(t, ev.currentTarget);
                 const addph = card.querySelector('[data-act=addph]');
                 if (addph) addph.onclick = () => tryExtPick({ t, side: 'back' });
                 card.querySelector('[data-act=rm]').onclick = () => { tryState.targets = tryState.targets.filter(x => x !== t); tryRenderPicker(); tryRenderTargets(); };
