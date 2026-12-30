@@ -424,13 +424,13 @@
             <div class="flex-1 min-w-0 p-4 flex flex-col gap-3 lg:overflow-y-auto">
                 <div class="flex flex-wrap items-center gap-2">
                     <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold mr-2">2 · Pruébalo en otras camisetas</div>
+                    <button id="try-undo-btn" onclick="tryUndo()" disabled class="px-3 py-1 border border-zinc-600 text-zinc-300 text-[11px] font-bold rounded-full hover:border-pink-400 hover:text-white disabled:opacity-30 disabled:pointer-events-none cursor-pointer" title="Deshacer el último cambio (Ctrl+Z)">↶ Deshacer</button>
                     <select id="try-col-select" onchange="tryRenderPicker()" class="bg-zinc-900 text-white text-xs rounded-full px-3 py-1.5 border border-zinc-700 max-w-[18rem]"></select>
                     <span class="text-[10px] text-zinc-500">Arrastra el diseño para moverlo · rueda o el control para el tamaño · 🔄 cambia la foto de ese lado</span>
                 </div>
                 <div id="try-ext-zone" ondragover="event.preventDefault(); this.classList.add('border-pink-400')" ondragleave="this.classList.remove('border-pink-400')" ondrop="tryExtDrop(event)"
                      class="flex flex-wrap items-center gap-2 border-2 border-dashed border-pink-400/40 rounded-xl px-3 py-2.5 bg-pink-400/5 transition-colors">
-                    <span class="text-xs text-pink-200 font-bold">📋 Fotos de fuera de la web:</span>
-                    <span class="text-[11px] text-zinc-400">copia una imagen (de Google, Instagram, Yupoo…) y pulsa <b class="text-white">Ctrl+V</b> aquí, o arrástrala. Para la <b class="text-white">trasera</b>: clic en el recuadro Trasera de esa camiseta y pega</span>
+                    <span class="text-[11px] text-pink-200 font-bold">📋 Camisetas de fuera</span>
                     <button onclick="tryExtPick(null)" class="ml-auto px-3 py-1.5 bg-pink-400 text-black text-[11px] font-black uppercase rounded-full hover:bg-pink-300 cursor-pointer">📁 Subir foto</button>
                     <button onclick="tryExtPasteBtn(null)" class="px-3 py-1.5 border border-pink-400/60 text-pink-300 text-[11px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">📋 Pegar</button>
                     <input id="try-ext-file" type="file" accept="image/*" multiple class="hidden" onchange="tryExtFiles(this.files); this.value=''">
@@ -652,7 +652,7 @@
             </div>
             <div class="mb-4">
                 <label id="precios-cliente-label" class="text-[10px] text-zinc-500 uppercase block mb-1">Cliente</label>
-                <select id="precios-cliente-select" onchange="loadPreciosClienteForm()" class="w-full bg-black border border-zinc-700 text-white px-3 py-2 text-sm rounded-full focus:outline-none focus:border-emerald-400"></select>
+                <select id="precios-cliente-select" onchange="renderPreciosClienteFields(); loadPreciosClienteForm()" class="w-full bg-black border border-zinc-700 text-white px-3 py-2 text-sm rounded-full focus:outline-none focus:border-emerald-400"></select>
             </div>
             <div id="precios-cliente-empty" class="hidden text-xs text-zinc-500">Todavía no tienes ningún cliente - añade uno primero en la pestaña "📑 Pedidos".</div>
             <div id="precios-cliente-fields" class="space-y-2"></div>
@@ -7391,13 +7391,31 @@
         // Tipos de producto ocultos (🙈) en las tablas de precios de clientes y proveedores. Solo se esconden: los precios
         // ya puestos se conservan. Se guarda en pOrders.hiddenPriceFields, que ya se sincroniza (meta/orders).
         let showHiddenPrices = false;
-        const priceHiddenList = () => (pOrders && Array.isArray(pOrders.hiddenPriceFields)) ? pOrders.hiddenPriceFields : [];
+        // Cada proveedor (ficha.hiddenPrices) y cada cliente (pOrders.hiddenPricesClientes[nombre]) tiene su propia lista.
+        // Si aún no tiene, usa la lista antigua común (pOrders.hiddenPriceFields), que no se borra.
+        const priceLegacyHidden = () => (pOrders && Array.isArray(pOrders.hiddenPriceFields)) ? pOrders.hiddenPriceFields : [];
+        let priceHideCtx = null; // { kind: 'ficha', f } | { kind: 'cliente', name } | { kind: 'draft' }
+        let provEditorHidden = [];
+        function priceHiddenListFor(ctx) {
+            if (!ctx) return priceLegacyHidden();
+            if (ctx.kind === 'draft') return provEditorHidden;
+            if (ctx.kind === 'ficha') return ctx.f && Array.isArray(ctx.f.hiddenPrices) ? ctx.f.hiddenPrices : priceLegacyHidden();
+            if (ctx.kind === 'cliente') { const m = pOrders && pOrders.hiddenPricesClientes; return m && Array.isArray(m[ctx.name]) ? m[ctx.name] : priceLegacyHidden(); }
+            return [];
+        }
+        const priceHiddenList = () => priceHiddenListFor(priceHideCtx);
+        // contexto de la tabla de precios (modal) según el modo y el cliente/proveedor elegido
+        function priceModalCtx() {
+            const v = (document.getElementById('precios-cliente-select') || {}).value;
+            if (preciosModo === 'proveedor') return { kind: 'ficha', f: proveedoresFichas.find(x => x.id === v) };
+            return { kind: 'cliente', name: v };
+        }
         const isPriceHidden = k => priceHiddenList().includes(k);
         const ICON_EYE = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
         const ICON_EYE_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19C5 19 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.6 9.6 0 0 1 12 5c7 0 11 7 11 7a18.6 18.6 0 0 1-2.2 3.2"/><path d="M14.1 14.2a3 3 0 0 1-4.2-4.3"/><path d="M1 1l22 22"/></svg>';
-        const priceHideBtn = (key, extraCls) => isPriceHidden(key)
-            ? `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 inline-flex items-center gap-1 text-[10px] text-emerald-400 hover:text-white cursor-pointer ${extraCls || ''}" title="Volver a mostrar">${ICON_EYE_OFF} Mostrar</button>`
-            : `<button type="button" onclick="togglePriceHidden('${key}')" class="shrink-0 inline-flex items-center text-zinc-500 hover:text-white cursor-pointer ${extraCls || ''}" title="Esconder">${ICON_EYE}</button>`;
+        const priceHideBtn = (key, extraCls, area) => isPriceHidden(key)
+            ? `<button type="button" onclick="togglePriceHidden('${key}', '${area || ''}')" class="shrink-0 inline-flex items-center gap-1 text-[10px] text-emerald-400 hover:text-white cursor-pointer ${extraCls || ''}" title="Volver a mostrar">${ICON_EYE_OFF} Mostrar</button>`
+            : `<button type="button" onclick="togglePriceHidden('${key}', '${area || ''}')" class="shrink-0 inline-flex items-center text-zinc-500 hover:text-white cursor-pointer ${extraCls || ''}" title="Esconder">${ICON_EYE}</button>`;
         // Desplegables abiertos (solo en esta sesión). Las variantes se pintan siempre (ocultas si el desplegable está
         // cerrado) para no perder lo escrito al guardar la ficha.
         const priceOpenGroups = new Set();
@@ -7416,15 +7434,15 @@
                     const subRows = subs.map(x => {
                         const sh = isPriceHidden(x.key); if (sh) hiddenCount++;
                         return `<div class="flex items-center justify-between gap-2 ${sh && !showH ? 'hidden' : ''} ${sh ? 'opacity-50' : ''}">
-                            <label class="text-[11px] text-zinc-400 uppercase flex-1">↳ ${x.label}</label>${priceHideBtn(x.key)}${mkInput(x.key)}</div>`;
+                            <label class="text-[11px] text-zinc-400 uppercase flex-1">↳ ${x.label}</label>${priceHideBtn(x.key, '', o.area)}${mkInput(x.key)}</div>`;
                     }).join('');
                     return `<div class="${hid && !showH ? 'hidden' : ''} ${hid ? 'opacity-50' : ''}">
-                        <div class="flex items-center justify-between gap-2">${lbl}${toggle}${priceHideBtn(gid)}${it.key ? mkInput(it.key) : '<span class="w-24 shrink-0"></span>'}</div>
+                        <div class="flex items-center justify-between gap-2">${lbl}${toggle}${priceHideBtn(gid, '', o.area)}${it.key ? mkInput(it.key) : '<span class="w-24 shrink-0"></span>'}</div>
                         ${subs.length ? `<div class="${open ? '' : 'hidden'} mt-1.5 ml-2 pl-3 border-l ${o.border} space-y-1.5">${subRows}</div>` : ''}
                     </div>`;
                 }).join('');
                 return `<div class="${o.secCls || ''} ${secHid && !showH ? 'hidden' : ''} ${secHid ? 'opacity-50' : ''}">
-                    <div class="flex items-center gap-2 mb-2"><span class="text-[10px] ${o.accent} uppercase tracking-widest font-bold flex-1">${sec.title}</span>${priceHideBtn(secKey)}</div>
+                    <div class="flex items-center gap-2 mb-2"><span class="text-[10px] ${o.accent} uppercase tracking-widest font-bold flex-1">${sec.title}</span>${priceHideBtn(secKey, '', o.area)}</div>
                     <div class="${o.gridCls || 'space-y-2'}">${items}</div>
                 </div>`;
             }).join('');
@@ -7434,11 +7452,13 @@
         const priceShown = c => !isPriceHidden(c.key) && !isPriceHidden(c.gid) && !isPriceHidden('sec:' + c.sec);
         const priceHiddenFooter = (count, cls) => count ? `<button type="button" onclick="toggleShowHiddenPrices()" class="w-full text-center text-[11px] ${cls || 'text-zinc-500'} hover:text-white cursor-pointer pt-2">${showHiddenPrices ? '▴ Ocultar los escondidos' : `▾ Ver escondidos (${count})`}</button>` : '';
         async function savePriceHidden() { try { await localforage.setItem('pedido_orders_v2', pOrders); } catch (e) {} zsTouch(); }
-        window.togglePriceHidden = function(key) {
-            const arr = priceHiddenList().slice(), i = arr.indexOf(key);
+        window.togglePriceHidden = function(key, area) {
+            const ctx = area === 'editor' ? { kind: 'draft' } : priceModalCtx();
+            const arr = priceHiddenListFor(ctx).slice(), i = arr.indexOf(key);
             if (i >= 0) arr.splice(i, 1); else arr.push(key);
-            pOrders.hiddenPriceFields = arr;
-            savePriceHidden();
+            if (ctx.kind === 'draft') provEditorHidden = arr; // se guarda al pulsar GUARDAR en la ficha
+            else if (ctx.kind === 'ficha') { if (!ctx.f) return; ctx.f.hiddenPrices = arr; saveProveedoresFichas(); }
+            else { if (!ctx.name) return; if (!pOrders.hiddenPricesClientes || typeof pOrders.hiddenPricesClientes !== 'object') pOrders.hiddenPricesClientes = {}; pOrders.hiddenPricesClientes[ctx.name] = arr; savePriceHidden(); }
             priceRerenderOpen();
         };
         window.toggleShowHiddenPrices = function() { showHiddenPrices = !showHiddenPrices; priceRerenderOpen(); };
@@ -7501,7 +7521,8 @@
                 </div>`;
             const mkInput = key => `<input type="text" data-precio-key="${key}" oninput="savePrecioClienteField('${key}', this.value)" placeholder="—" class="w-24 shrink-0 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1.5 border border-emerald-400/30 focus:outline-none focus:border-emerald-400">`;
             const prov = preciosModo === 'proveedor';
-            const t = priceTreeHTML(PRICE_TREE.filter(x => prov || !x.provOnly), mkInput, { accent: 'text-emerald-400', border: 'border-emerald-400/30', secCls: 'pt-3' });
+            priceHideCtx = priceModalCtx();
+            const t = priceTreeHTML(PRICE_TREE.filter(x => prov || !x.provOnly), mkInput, { accent: 'text-emerald-400', border: 'border-emerald-400/30', secCls: 'pt-3', area: 'modal' });
             el.innerHTML = t.html + priceHiddenFooter(t.hiddenCount) + (prov ? extra('Envío gratis cada', 'envioGratisCada', 'productos') : extra('Incluye 1 camiseta gratis cada', 'gratisCada', 'pedidos'));
         }
         window.loadPreciosClienteForm = function() {
@@ -7552,7 +7573,7 @@
                     srcKey: tryState.srcKey, srcFp: tryFp((tryItem(tryState.srcKey) || {}).src),
                     pickCol: v('try-col-select').value,
                     opts: { rmbg: v('try-rmbg').checked, tol: v('try-tol').value, blend: v('try-blend').value, opacity: v('try-opacity').value, only: v('try-src-only').checked },
-                    targets: tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, fp: t.ext ? '' : tryFp(t.srcs[0]), srcs: t.ext ? t.srcs : null, idx: t.idx, pos: t.pos, blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }))
+                    targets: tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, fp: t.ext ? '' : tryFp(t.srcs[0]), srcs: t.ext ? t.srcs : null, idx: t.idx, pos: t.pos, dk: t.srcKey || null, dfp: tryFp((tryItem(t.srcKey) || {}).src), blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }))
                 };
                 localforage.setItem(TRY_SESSION_KEY, data).catch(() => {});
             };
@@ -7573,7 +7594,7 @@
             try { saved = await localforage.getItem(TRY_SESSION_KEY); } catch (e) {}
             if (saved && saved.colId !== colId) saved = null;
             tryRestoring = true;
-            tryState.colId = colId; tryState.targets = []; tryState.cache = {}; tryState.srcKey = null;
+            tryState.colId = colId; tryState.targets = []; tryState.cache = {}; tryState.srcKey = null; tryUndoStack.length = 0;
             if (saved) {
                 const v = id => document.getElementById(id), o = saved.opts || {};
                 if (o.rmbg != null) v('try-rmbg').checked = !!o.rmbg;
@@ -7582,11 +7603,11 @@
                 if (o.opacity) v('try-opacity').value = o.opacity;
                 v('try-src-only').checked = !!o.only;
                 (saved.targets || []).forEach(st => {
-                    if (st.ext) { if (Array.isArray(st.srcs) && st.srcs.length) { tryState.targets.push({ key: st.key, ext: true, srcs: st.srcs, idx: st.idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} }); const n = +String(st.key).replace('ext-', ''); if (n > tryExtN) tryExtN = n; } return; }
+                    if (st.ext) { if (Array.isArray(st.srcs) && st.srcs.length) { tryState.targets.push({ key: st.key, ext: true, srcKey: tryFindKey(st.dk, st.dfp) || tryFindKey(saved.srcKey, saved.srcFp), srcs: st.srcs, idx: st.idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} }); const n = +String(st.key).replace('ext-', ''); if (n > tryExtN) tryExtN = n; } return; }
                     const k = tryFindKey(st.key, st.fp); if (!k) return;
                     const [c, i] = k.split('|'), it = db[c][+i], srcs = [it.src, ...(it.related || [])];
-                    const idx = { front: Math.min(st.idx.front || 0, srcs.length - 1), back: Math.min(st.idx.back || 0, srcs.length - 1) };
-                    tryState.targets.push({ key: k, srcs, idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} });
+                    const idx = { front: Math.min(st.idx.front || 0, srcs.length - 1), back: st.idx.back == null ? null : Math.min(st.idx.back, srcs.length - 1) };
+                    tryState.targets.push({ key: k, srcKey: tryFindKey(st.dk, st.dfp) || tryFindKey(saved.srcKey, saved.srcFp), srcs, idx, pos: st.pos, blend: st.blend || null, opacity: st.opacity != null ? st.opacity : null, img: {} });
                 });
             }
             const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex'); document.body.classList.add('try-open');
@@ -7649,14 +7670,16 @@
         }
         async function tryAddExternal(urls) {
             if (!urls.length) return;
+            tryPushUndo();
             const dest = tryExtTarget && tryExtTarget.t ? tryExtTarget : (tryActiveSide && tryState.targets.includes(tryActiveSide.t) ? tryActiveSide : null);
             if (dest && tryState.targets.includes(dest.t)) {
                 tryExtTarget = null;
                 const t = dest.t; t.srcs.push(urls[0]); t.idx[dest.side] = t.srcs.length - 1;
                 if (urls.length > 1 && dest.side === 'front') { t.srcs.push(urls[1]); t.idx.back = t.srcs.length - 1; }
+                if (tryZoomKey === t.key) { tryAfterChange(); return; }
             } else {
                 tryExtTarget = null;
-                urls.forEach(u => tryState.targets.unshift({ key: 'ext-' + (++tryExtN), ext: true, srcs: [u], idx: { front: 0, back: 0 }, img: {}, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.42, s: 0.5 } } }));
+                urls.forEach(u => tryState.targets.unshift({ key: 'ext-' + (++tryExtN), ext: true, srcKey: tryState.srcKey, srcs: [u], idx: { front: 0, back: null }, img: {}, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.42, s: 0.5 } } }));
             }
             tryRenderTargets();
         }
@@ -7685,34 +7708,63 @@
             e.preventDefault(); e.stopImmediatePropagation();
             tryExtFiles(files);
         }, true);
-        // Vista ampliada de una camiseta de prueba (las 2 caras, o solo una), a más resolución. Clic en la foto = acercar más.
-        window.tryZoom = async function(t, onlySide) {
+        // Vista ampliada de una camiseta de prueba: las 2 caras arriba y todos los controles de edición debajo.
+        window.tryZoom = async function(t) {
+            tryZoomKey = t.key;
             let ov = document.getElementById('try-zoom');
             if (!ov) { ov = document.createElement('div'); ov.id = 'try-zoom'; ov.className = 'fixed inset-0 z-[260] bg-black flex flex-col'; document.body.appendChild(ov); }
-            ov.innerHTML = `<div class="flex flex-wrap items-center gap-3 px-4 py-2 border-b border-zinc-800"><span class="text-sm font-black text-pink-400 uppercase">🔍 Vista ampliada</span><span class="text-[11px] text-zinc-500">arrastra el diseño para moverlo · rueda o el control para el tamaño · 🔎 para acercar más</span>
-                <button data-z="send" class="ml-auto px-4 py-1.5 border border-amber-400/70 text-amber-300 text-xs font-black uppercase rounded-full hover:bg-amber-400 hover:text-black cursor-pointer">📦 Enviar a pedido</button>
-                <button data-z="x" class="px-4 py-1.5 bg-pink-400 text-black text-xs font-black uppercase rounded-full cursor-pointer">Cerrar ✕</button></div>
-                <div data-z="box" class="flex-1 min-h-0 flex gap-3 p-3 overflow-auto"></div>`;
+            const numTxt = side => `🔄 Foto ${t.idx[side] == null ? '–' : t.idx[side] + 1}/${t.srcs.length}`;
+            const btn = 'px-4 py-2 rounded-full text-sm font-bold cursor-pointer';
+            ov.innerHTML = `<div class="flex items-center gap-3 px-4 py-2 border-b border-zinc-800"><span class="text-sm font-black text-pink-400 uppercase">🔍 Vista ampliada</span><span class="text-xs text-zinc-500 hidden md:inline">arrastra el diseño para moverlo · rueda para el tamaño</span>
+                    <button data-z="x" class="ml-auto px-5 py-2 bg-pink-400 text-black text-sm font-black uppercase rounded-full cursor-pointer">Cerrar ✕</button></div>
+                <div data-z="box" class="flex-1 min-h-0 grid grid-cols-2 gap-4 p-3 overflow-auto"></div>
+                <div class="border-t border-zinc-800 bg-zinc-950 px-4 py-3 space-y-3">
+                    <div data-z="sidectl" class="grid grid-cols-2 gap-4"></div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="text-sm text-zinc-400">Diseño</span>${tryDesignThumb(t).replace('w-7 h-9', 'w-10 h-12')}
+                        ${tryState.srcKey && t.srcKey !== tryState.srcKey ? `<button data-z="usedesign" class="${btn} border border-pink-400/60 text-pink-300 hover:bg-pink-400 hover:text-black">↻ Usar el diseño elegido</button>` : ''}
+                        <select data-z="blend" class="bg-zinc-900 text-white text-sm rounded-full px-3 py-2 border border-zinc-700">${TRY_BLENDS.map(([v, l]) => `<option value="${v}" ${(t.blend || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                        <span class="text-sm text-zinc-400">Opacidad</span><input data-z="opac" type="range" min="30" max="100" value="${t.opacity != null ? t.opacity : document.getElementById('try-opacity').value}" class="w-40 h-2 accent-pink-400">
+                        <button data-z="undo" class="${btn} border border-zinc-600 text-zinc-200 hover:border-pink-400 disabled:opacity-30 disabled:pointer-events-none" title="Deshacer (Ctrl+Z)">↶ Deshacer</button>
+                        <span class="flex-1"></span>
+                        <button data-z="wl" class="${btn} border border-[#39FF14]/70 text-[#39FF14] hover:bg-[#39FF14] hover:text-black">⭐ Guardar en Cantantes</button>
+                        <button data-z="send" class="${btn} border border-amber-400/70 text-amber-300 hover:bg-amber-400 hover:text-black">📦 Enviar a pedido</button>
+                    </div>
+                </div>`;
             ov.classList.remove('hidden');
-            ov.querySelector('[data-z=x]').onclick = () => { ov.classList.add('hidden'); tryRenderTargets(); };
+            ov.querySelector('[data-z=x]').onclick = () => { ov.classList.add('hidden'); tryZoomKey = null; tryRenderTargets(); };
             ov.querySelector('[data-z=send]').onclick = ev => trySendToPedido(t, ev.currentTarget);
-            const box = ov.querySelector('[data-z=box]');
-            for (const [side, label] of TRY_SIDES.filter(([x]) => !onlySide || x === onlySide)) {
-                const cell = document.createElement('div'); cell.className = 'flex-1 min-w-0 flex flex-col items-center overflow-auto'; cell.dataset.zoomSide = side;
-                cell.innerHTML = `<div class="w-full flex items-center gap-2 mb-1"><span class="text-xs font-black text-pink-300 uppercase">${label}</span>
-                        ${t.srcs.length > 1 ? `<button data-z="swap" class="text-[11px] text-zinc-400 hover:text-white">🔄 ${t.idx[side] + 1}/${t.srcs.length}</button>` : ''}
-                        <span class="text-[10px] text-zinc-500 ml-auto">Tamaño</span><input data-z="size" type="range" min="8" max="95" class="w-40 accent-pink-400">
-                        <button data-z="mag" class="text-[11px] text-zinc-400 hover:text-white" title="Acercar / alejar">🔎</button></div>`;
-                const cv = document.createElement('canvas'); cv.className = 'shrink-0 cursor-move touch-none rounded-lg';
+            ov.querySelector('[data-z=wl]').onclick = ev => trySaveToWishlist(t, ev.currentTarget);
+            ov.querySelector('[data-z=undo]').onclick = () => tryUndo();
+            const ud = ov.querySelector('[data-z=usedesign]'); if (ud) ud.onclick = () => { tryPushUndo(); t.srcKey = tryState.srcKey; tryAfterChange(); };
+            tryUndoBtns();
+            const box = ov.querySelector('[data-z=box]'), ctl = ov.querySelector('[data-z=sidectl]'), cvs = {};
+            const redrawAll = () => { TRY_SIDES.forEach(([sd]) => cvs[sd] && tryDrawTarget(t, sd, cvs[sd], 2000)); trySaveSession(); };
+            ov.querySelector('[data-z=blend]').onchange = e => { tryPushUndo(); t.blend = e.target.value || null; redrawAll(); };
+            ov.querySelector('[data-z=opac]').oninput = e => { tryPushUndoGesture('op' + t.key); t.opacity = +e.target.value; redrawAll(); };
+            for (const [side, label] of TRY_SIDES) {
+                const cell = document.createElement('div'); cell.className = 'min-w-0 flex flex-col items-center overflow-auto'; cell.dataset.zoomSide = side;
+                cell.innerHTML = `<div class="text-sm font-black text-pink-300 uppercase mb-1">${label}</div>`;
+                const cv = document.createElement('canvas'); cv.className = 'shrink-0 cursor-move touch-none rounded-lg'; cvs[side] = cv;
                 cell.appendChild(cv); box.appendChild(cell);
+                cell.addEventListener('pointerdown', () => { tryActiveSide = { t, side }; }, true);
+                cell.addEventListener('dragover', e => e.preventDefault());
+                cell.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); tryExtTarget = { t, side }; tryExtFiles(e.dataTransfer.files); });
+                const c2 = document.createElement('div'); c2.className = 'flex flex-wrap items-center gap-3';
+                c2.innerHTML = `<span class="text-sm font-bold text-pink-300 uppercase w-16">${label}</span><span class="text-sm text-zinc-400">Tamaño</span><input data-z="size" type="range" min="8" max="95" class="flex-1 min-w-[6rem] h-2 accent-pink-400">
+                    ${t.srcs.length > 1 || t.idx[side] == null ? `<button data-z="swap" class="${btn} border border-zinc-600 text-zinc-200 hover:border-pink-400">${numTxt(side)}</button>` : ''}
+                    <button data-z="up" class="${btn} border border-zinc-600 text-zinc-200 hover:border-pink-400" title="Subir una foto para este lado">📁 Foto</button>
+                    <button data-z="mag" class="${btn} border border-zinc-600 text-zinc-200 hover:border-pink-400" title="Acercar / alejar">🔎 Acercar</button>`;
+                ctl.appendChild(c2);
                 await tryDrawTarget(t, side, cv, 2000);
-                // ocupar el espacio disponible (también si la foto es pequeña)
-                const fit = () => { if (cv.dataset.big === '1') return; const aw = cell.clientWidth, ah = window.innerHeight - 130, k = Math.min(aw / cv.width, ah / cv.height); cv.style.width = Math.round(cv.width * k) + 'px'; cv.style.height = Math.round(cv.height * k) + 'px'; };
-                fit(); cv._fit = fit;
-                tryWireTargetCanvas(t, side, cv, cell.querySelector('[data-z=size]'), 2000);
-                cell.querySelector('[data-z=mag]').onclick = () => { const big = cv.dataset.big !== '1'; if (big) { const w = parseFloat(cv.style.width) * 2, h = parseFloat(cv.style.height) * 2; cv.dataset.big = '1'; cv.style.width = w + 'px'; cv.style.height = h + 'px'; } else { cv.dataset.big = ''; fit(); } };
-                const sw = cell.querySelector('[data-z=swap]');
-                if (sw) sw.onclick = async () => { t.idx[side] = (t.idx[side] + 1) % t.srcs.length; sw.textContent = `🔄 ${t.idx[side] + 1}/${t.srcs.length}`; cv.dataset.big = ''; await tryDrawTarget(t, side, cv, 2000); fit(); };
+                // ocupar el espacio disponible dejando sitio a los controles de abajo
+                const fit = () => { if (cv.dataset.big === '1') return; const aw = cell.clientWidth, ah = Math.max(160, box.clientHeight - 40), k = Math.min(aw / cv.width, ah / cv.height); cv.style.width = Math.round(cv.width * k) + 'px'; cv.style.height = Math.round(cv.height * k) + 'px'; };
+                fit();
+                tryWireTargetCanvas(t, side, cv, c2.querySelector('[data-z=size]'), 2000);
+                c2.querySelector('[data-z=up]').onclick = () => tryExtPick({ t, side });
+                c2.querySelector('[data-z=mag]').onclick = ev => { const big = cv.dataset.big !== '1'; if (big) { const w = parseFloat(cv.style.width) * 2, h = parseFloat(cv.style.height) * 2; cv.dataset.big = '1'; cv.style.width = w + 'px'; cv.style.height = h + 'px'; ev.currentTarget.textContent = '🔎 Alejar'; } else { cv.dataset.big = ''; fit(); ev.currentTarget.textContent = '🔎 Acercar'; } };
+                const sw = c2.querySelector('[data-z=swap]');
+                if (sw) sw.onclick = async () => { if (!t.srcs.length) return; tryPushUndo(); t.idx[side] = t.idx[side] == null ? 0 : (t.idx[side] + 1) % t.srcs.length; sw.textContent = numTxt(side); cv.dataset.big = ''; await tryDrawTarget(t, side, cv, 2000); fit(); trySaveSession(); };
             }
         };
         document.addEventListener('pointerdown', e => {
@@ -7723,7 +7775,9 @@
         window.closeTryOn = function() { trySaveSession(true); tryActiveSide = null; document.body.classList.remove('try-open'); const z = document.getElementById('try-zoom'); if (z) z.classList.add('hidden'); const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
         async function trySelectProduct(key) {
             const it = tryItem(key); if (!it) return;
-            tryState.srcKey = key; tryState.imgs = [it.src, ...(it.related || [])]; tryState.bg = {}; tryState.cache = {}; trySaveSession();
+            tryState.srcKey = key; tryState.imgs = [it.src, ...(it.related || [])];
+            if (!tryState.bgBy) tryState.bgBy = {};
+            tryState.bg = tryState.bgBy[key] = tryState.bgBy[key] || {}; trySaveSession();
             const fi = Number.isInteger(it.designFrontImg) && it.designFrontImg < tryState.imgs.length ? it.designFrontImg : 0;
             const bi = Number.isInteger(it.designBackImg) && it.designBackImg < tryState.imgs.length ? it.designBackImg : (tryState.imgs.length > 1 ? 1 : 0);
             tryState.sides = { front: { imgIdx: fi }, back: { imgIdx: bi } };
@@ -7831,18 +7885,22 @@
             const item = tryItem(tryState.srcKey); if (!item) return;
             delete item[tryDesignKey(side)]; tryState.cache = {}; saveDBQuiet(); tryRenderSrcList(); tryRenderDesigns(); tryRenderTargets();
         };
-        async function tryProcessed(side) {
-            const item = tryItem(tryState.srcKey), url = item && item[tryDesignKey(side)];
+        // Diseño ya recortado (y sin fondo) de un producto; cada camiseta de prueba puede usar el de un producto distinto.
+        async function tryProcessed(side, srcKey) {
+            srcKey = srcKey || tryState.srcKey;
+            const item = tryItem(srcKey), url = item && item[tryDesignKey(side)];
+            if (!tryState.bgBy) tryState.bgBy = {};
+            const bgObj = tryState.bgBy[srcKey] = tryState.bgBy[srcKey] || {};
             if (!url) return null;
             const rm = document.getElementById('try-rmbg').checked, tol = +document.getElementById('try-tol').value;
             const im = await tryLoadImg(url);
             const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
             const g = c.getContext('2d'); g.drawImage(im, 0, 0);
-            if (!tryState.bg[side]) tryState.bg[side] = tryAutoBg(c);
-            const key = [side, url.length, rm, tol, tryState.bg[side].join(',')].join('|');
+            if (!bgObj[side]) bgObj[side] = tryAutoBg(c);
+            const key = [srcKey, side, url.length, rm, tol, bgObj[side].join(',')].join('|');
             if (tryState.cache[key]) return tryState.cache[key];
             if (rm) {
-                const id = g.getImageData(0, 0, c.width, c.height), d = id.data, [br, bg, bb] = tryState.bg[side], soft = tol * 0.6;
+                const id = g.getImageData(0, 0, c.width, c.height), d = id.data, [br, bg, bb] = bgObj[side], soft = tol * 0.6;
                 for (let i = 0; i < d.length; i += 4) {
                     const dist = Math.sqrt((d[i] - br) ** 2 + (d[i + 1] - bg) ** 2 + (d[i + 2] - bb) ** 2);
                     if (dist < tol) d[i + 3] = 0;
@@ -7891,22 +7949,32 @@
             box.innerHTML = items.length ? items.map((it, i) => { const on = tryState.targets.some(t => t.key === cid + '|' + i); return `<button data-try-pick="${i}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 ${on ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${on ? 'Quitar de la prueba' : 'Probar el diseño en esta camiseta'}"><img src="${it.src}" class="w-full h-full object-cover pointer-events-none">${on ? '<span class="absolute inset-0 bg-pink-400/30 flex items-center justify-center text-black font-black">✓</span>' : ''}</button>`; }).join('')
                 : '<p class="text-zinc-500 text-xs self-center">Esta colección no tiene fotos.</p>';
             box.querySelectorAll('[data-try-pick]').forEach(b => b.onclick = () => {
+                tryPushUndo();
                 const key = cid + '|' + b.dataset.tryPick, i = tryState.targets.findIndex(t => t.key === key);
                 if (i >= 0) tryState.targets.splice(i, 1);
                 else {
                     const it = db[cid][+b.dataset.tryPick], srcs = [it.src, ...(it.related || [])];
-                    tryState.targets.push({ key, srcs, idx: { front: 0, back: srcs.length > 1 ? 1 : 0 }, img: {}, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.42, s: 0.5 } } });
+                    tryState.targets.push({ key, srcKey: tryState.srcKey, srcs, idx: { front: 0, back: srcs.length > 1 ? 1 : 0 }, img: {}, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.42, s: 0.5 } } });
                 }
                 tryRenderPicker(); tryRenderTargets();
             });
         };
         async function tryDrawTarget(t, side, canvas, maxDim) {
+            if (t.idx[side] == null || !t.srcs[t.idx[side]]) {
+                // lado sin foto todavía (camiseta pegada: la trasera se pega después)
+                canvas.width = 600; canvas.height = 750;
+                const g = canvas.getContext('2d'); g.fillStyle = '#18181b'; g.fillRect(0, 0, 600, 750);
+                g.strokeStyle = '#f472b6'; g.setLineDash([14, 10]); g.lineWidth = 4; g.strokeRect(30, 30, 540, 690); g.setLineDash([]);
+                g.fillStyle = '#f9a8d4'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center';
+                g.fillText('Clic aquí y Ctrl+V', 300, 360); g.font = '26px sans-serif'; g.fillStyle = '#a1a1aa'; g.fillText('o arrastra la foto ' + (side === 'back' ? 'trasera' : 'frontal'), 300, 405);
+                return;
+            }
             const src = t.srcs[t.idx[side]];
             if (!t.img[src]) t.img[src] = await tryLoadImg(src);
             const im = t.img[src], sc = Math.min(1, (maxDim || 700) / Math.max(im.naturalWidth, im.naturalHeight));
             canvas.width = Math.round(im.naturalWidth * sc); canvas.height = Math.round(im.naturalHeight * sc);
             const g = canvas.getContext('2d'); g.drawImage(im, 0, 0, canvas.width, canvas.height);
-            const d = await tryProcessed(side); if (!d) return;
+            const d = await tryProcessed(side, t.srcKey); if (!d) return;
             const p = t.pos[side], w = canvas.width * p.s, h = w * d.height / d.width;
             g.save();
             g.globalAlpha = (+(t.opacity != null ? t.opacity : document.getElementById('try-opacity').value)) / 100;
@@ -7918,12 +7986,12 @@
         function tryWireTargetCanvas(t, side, cv, range, maxDim, onChange) {
             const redraw = () => { tryDrawTarget(t, side, cv, maxDim); trySaveSession(); if (onChange) onChange(); };
             range.value = Math.round(t.pos[side].s * 100);
-            range.oninput = () => { t.pos[side].s = range.value / 100; redraw(); };
-            cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); redraw(); }, { passive: false });
+            range.oninput = () => { tryPushUndoGesture('sz' + t.key + side); t.pos[side].s = range.value / 100; redraw(); };
+            cv.addEventListener('wheel', e => { e.preventDefault(); tryPushUndoGesture('sz' + t.key + side); const p = t.pos[side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); redraw(); }, { passive: false });
             let drag = null;
-            cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+            cv.addEventListener('pointerdown', e => { if (t.idx[side] == null) return; cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, pushed: false }; });
             cv.addEventListener('pointermove', e => {
-                if (!drag) return; const b = cv.getBoundingClientRect(), p = t.pos[side];
+                if (!drag) return; if (!drag.pushed) { tryPushUndo(); drag.pushed = true; } const b = cv.getBoundingClientRect(), p = t.pos[side];
                 p.x = Math.max(0, Math.min(1, p.x + (e.clientX - drag.x) / b.width)); p.y = Math.max(0, Math.min(1, p.y + (e.clientY - drag.y) / b.height));
                 drag = { x: e.clientX, y: e.clientY }; redraw();
             });
@@ -7931,7 +7999,9 @@
         }
         // Imagen final de una prueba: 'both' = frontal y trasera juntas, o solo un lado. Devuelve un dataURL JPEG.
         async function tryCompose(t, which) {
-            const sides = which === 'both' ? ['front', 'back'] : [which], cvs = [];
+            let sides = (which === 'both' ? ['front', 'back'] : [which]).filter(sd => t.idx[sd] != null);
+            if (!sides.length) sides = ['front'];
+            const cvs = [];
             for (const sd of sides) { const c = document.createElement('canvas'); await tryDrawTarget(t, sd, c, 1000); cvs.push(c); }
             const gap = cvs.length > 1 ? 20 : 0, hh = Math.max(...cvs.map(c => c.height));
             const out = document.createElement('canvas'); out.width = cvs.reduce((a, c) => a + c.width, 0) + gap * (cvs.length - 1); out.height = hh;
@@ -7956,13 +8026,13 @@
             setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
             menu.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
                 menu.classList.add('hidden'); document.removeEventListener('pointerdown', close, true);
-                const dest = b.dataset.d, front = await tryCompose(t, 'front'), back = await tryCompose(t, 'back');
+                const dest = b.dataset.d, front = await tryCompose(t, 'front'), back = t.idx.back != null ? await tryCompose(t, 'back') : front;
                 if (!Array.isArray(db[dest])) db[dest] = [];
                 db[dest].unshift({ src: front, related: back !== front ? [back] : [], timestamp: Date.now(), nameNumber: '', patch: '' });
                 // los productos de esa lista se desplazan un puesto: actualizar las claves que usa el probador
                 const shift = k => { if (!k || k.indexOf('|') < 0) return k; const [c, i] = k.split('|'); return c === dest ? c + '|' + (+i + 1) : k; };
                 tryState.srcKey = shift(tryState.srcKey);
-                tryState.targets.forEach(x => { if (!x.ext) x.key = shift(x.key); });
+                tryState.targets.forEach(x => { if (!x.ext) x.key = shift(x.key); x.srcKey = shift(x.srcKey); });
                 saveDB();
                 tryRenderSrcList(); tryRenderPicker(); trySaveSession();
                 wlToast('✔ Guardada en ' + (dest === col.id ? col.name : ((col.subCols || []).find(x => x.id === dest) || {}).name || ''));
@@ -7988,10 +8058,37 @@
                 document.getElementById('send-to-pedido-modal').classList.remove('hidden');
             });
         };
+        // ---- Deshacer (Ctrl+Z): instantáneas de las camisetas de prueba ----
+        const tryUndoStack = [];
+        let tryZoomKey = null; // camiseta abierta en la vista ampliada
+        const trySnap = () => tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, srcKey: t.srcKey, srcs: t.srcs.slice(), idx: { ...t.idx }, pos: { front: { ...t.pos.front }, back: { ...t.pos.back } }, blend: t.blend || null, opacity: t.opacity != null ? t.opacity : null }));
+        function tryUndoBtns() { const n = tryUndoStack.length; document.querySelectorAll('#try-undo-btn, #try-zoom [data-z=undo]').forEach(b => { b.disabled = !n; }); }
+        function tryPushUndo() { tryUndoStack.push(trySnap()); if (tryUndoStack.length > 60) tryUndoStack.shift(); tryUndoBtns(); }
+        const tryGestureAt = {};
+        function tryPushUndoGesture(id) { const now = Date.now(); if (!tryGestureAt[id] || now - tryGestureAt[id] > 700) tryPushUndo(); tryGestureAt[id] = now; }
+        window.tryUndo = function() {
+            const prev = tryUndoStack.pop(); if (!prev) return;
+            tryState.targets = prev.map(x => ({ ...x, img: {} }));
+            tryUndoBtns(); tryRenderPicker(); tryAfterChange(true);
+        };
+        // repinta lo que esté abierto (tarjetas y, si está abierta, la vista ampliada de esa camiseta)
+        function tryAfterChange(full) {
+            trySaveSession();
+            const ov = document.getElementById('try-zoom');
+            if (ov && !ov.classList.contains('hidden') && tryZoomKey) { const t = tryState.targets.find(x => x.key === tryZoomKey); if (t) tryZoom(t); else { ov.classList.add('hidden'); tryZoomKey = null; } }
+            tryRenderTargets();
+        }
+        document.addEventListener('keydown', e => {
+            if (!tryIsOpen() || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
+            if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range') return;
+            e.preventDefault(); tryUndo();
+        });
+        const TRY_BLENDS = [['', 'Fusión: como la general'], ['source-over', 'Normal'], ['multiply', 'Adaptar (camiseta clara)'], ['screen', 'Adaptar (camiseta oscura)'], ['hard-light', 'Estampado intenso']];
+        const tryDesignThumb = t => { const it = tryItem(t.srcKey); return it ? `<img src="${it.src}" class="w-7 h-9 object-cover rounded border border-zinc-600" title="Diseño de esta camiseta">` : '<span class="text-[10px] text-zinc-600">—</span>'; };
         async function tryRenderTargets() {
             const box = document.getElementById('try-targets'); if (!box) return;
             const item = tryItem(tryState.srcKey), hasAny = item && (item.designFront || item.designBack);
-            if (!tryState.targets.length) { box.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${hasAny ? 'Elige arriba camisetas de otras colecciones para ver cómo quedan los diseños frontal y trasero.' : 'Primero recorta a la izquierda el diseño frontal y el trasero, y luego elige camisetas arriba.'}</p>`; return; }
+            if (!tryState.targets.length) { box.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${hasAny ? 'Elige arriba camisetas de otras colecciones, o pega una con Ctrl+V.' : 'Primero recorta a la izquierda el diseño frontal y el trasero, y luego elige camisetas arriba.'}</p>`; return; }
             const gen = tryState.renderGen = (tryState.renderGen || 0) + 1; // si empieza otro repintado, este se abandona
             trySaveSession();
             box.innerHTML = '';
@@ -7999,32 +8096,30 @@
                 if (gen !== tryState.renderGen) return;
                 const card = document.createElement('div');
                 card.className = 'bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col';
+                const numTxt = side => `🔄 ${t.idx[side] == null ? '–' : t.idx[side] + 1}/${t.srcs.length}`;
                 card.innerHTML = `<div class="grid grid-cols-2 gap-px bg-zinc-800">${TRY_SIDES.map(([side, label]) => `
                         <div class="bg-zinc-950 flex flex-col relative" data-side="${side}" data-key="${t.key}">
                             <div class="flex items-center gap-1.5 px-2 py-1"><span class="text-[10px] font-black text-pink-300 uppercase">${label}</span>
                                 <span data-role="pastehint" class="hidden text-[9px] text-pink-200">· Ctrl+V pega aquí</span>
                                 <span class="ml-auto"></span>
-                                ${t.srcs.length > 1 ? `<button data-act="swap" class="text-[11px] text-zinc-400 hover:text-white" title="Cambiar la foto de este lado (${t.srcs.length} fotos)">🔄 ${t.idx[side] + 1}/${t.srcs.length}</button>` : ''}
-                                <button data-act="pside" class="text-[11px] text-zinc-400 hover:text-white" title="Pegar una foto en este lado (${label.toLowerCase()})">📋</button>
-                                <button data-act="uside" class="text-[11px] text-zinc-400 hover:text-white" title="Subir una foto para este lado (${label.toLowerCase()})">📁</button>
-                                <button data-act="zside" class="text-[11px] text-zinc-400 hover:text-white" title="Ampliar">🔍</button></div>
+                                ${t.srcs.length > 1 || t.idx[side] == null ? `<button data-act="swap" class="text-[11px] text-zinc-400 hover:text-white" title="Cambiar la foto de este lado">${numTxt(side)}</button>` : ''}
+                                <button data-act="uside" class="text-[11px] text-zinc-400 hover:text-white" title="Subir una foto para este lado (${label.toLowerCase()})">📁</button></div>
                             <canvas class="block w-full cursor-move touch-none"></canvas>
                             <div class="flex items-center gap-1 px-2 py-1"><span class="text-[9px] text-zinc-500">Tamaño</span><input type="range" min="8" max="95" class="flex-1 min-w-0 accent-pink-400"></div>
                         </div>`).join('')}</div>
                     <div class="flex flex-wrap items-center gap-2 px-2 py-1.5 border-t border-zinc-800 bg-zinc-900/40">
-                        <span class="text-[9px] text-zinc-500 uppercase">Esta camiseta:</span>
+                        <span class="text-[9px] text-zinc-500 uppercase">Diseño</span>${tryDesignThumb(t)}
+                        ${tryState.srcKey && t.srcKey !== tryState.srcKey ? `<button data-act="usedesign" class="text-[10px] text-pink-300 hover:text-white font-bold" title="Poner en esta camiseta el diseño elegido ahora en el paso 1">↻ Usar el elegido</button>` : ''}
                         <select data-act="blend" class="flex-1 min-w-[8rem] bg-zinc-900 text-white text-[11px] rounded-full px-2 py-0.5 border border-zinc-700" title="Fusión con la tela de esta camiseta">
-                            ${[['', 'Fusión: como arriba'], ['source-over', 'Normal'], ['multiply', 'Adaptar (camiseta clara)'], ['screen', 'Adaptar (camiseta oscura)'], ['hard-light', 'Estampado intenso']].map(([v, l]) => `<option value="${v}" ${(t.blend || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
+                            ${TRY_BLENDS.map(([v, l]) => `<option value="${v}" ${(t.blend || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
                         </select>
-                        <span class="text-[9px] text-zinc-500">Opacidad</span><input data-act="opac" type="range" min="30" max="100" value="${t.opacity != null ? t.opacity : document.getElementById('try-opacity').value}" class="w-24 accent-pink-400" title="Opacidad del diseño en esta camiseta">
+                        <span class="text-[9px] text-zinc-500">Opacidad</span><input data-act="opac" type="range" min="30" max="100" value="${t.opacity != null ? t.opacity : document.getElementById('try-opacity').value}" class="w-20 accent-pink-400" title="Opacidad del diseño en esta camiseta">
                         <button data-act="reset" class="text-[10px] text-zinc-500 hover:text-white ${t.blend || t.opacity != null ? '' : 'hidden'}" title="Volver a los ajustes generales">↺</button>
                     </div>
                     <div class="flex flex-wrap items-center justify-end gap-3 px-2 py-1.5 border-t border-zinc-800">
-                        ${t.ext ? `<span class="mr-auto text-[10px] text-pink-300 font-bold uppercase">📋 Foto de fuera</span><button data-act="addph" class="text-xs text-zinc-400 hover:text-white" title="Añadir otra foto (p. ej. la parte de atrás) a esta camiseta">➕ Foto trasera</button>` : ''}
                         <button data-act="wl" class="text-xs font-bold text-[#39FF14] hover:text-white" title="Guardar esta prueba como producto en Camisetas de cantantes o una de sus subcolecciones">⭐ Guardar en Cantantes</button>
                         <button data-act="send" class="text-xs font-bold text-amber-300 hover:text-white" title="Añadir esta prueba a una plantilla de pedido">📦 Enviar a pedido</button>
-                        <button data-act="zoom" class="text-xs text-zinc-400 hover:text-white" title="Ver frontal y trasera en grande (y editar el diseño)">🔍 Ampliar</button>
-                        <button data-act="dl" class="text-xs text-zinc-400 hover:text-white" title="Descargar esta prueba (frontal + trasera)">⬇️ Descargar</button>
+                        <button data-act="zoom" class="text-xs text-zinc-300 hover:text-white font-bold" title="Ver frontal y trasera en grande y editar">🔍 Ampliar</button>
                         <button data-act="rm" class="del-x-btn" title="Quitar de la prueba">✕</button>
                     </div>`;
                 box.appendChild(card);
@@ -8036,29 +8131,20 @@
                     el.addEventListener('pointerdown', () => { tryActiveSide = { t, side }; tryMarkActive(); }, true);
                     el.addEventListener('dragover', e => e.preventDefault());
                     el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); tryExtTarget = { t, side }; tryExtFiles(e.dataTransfer.files); });
-                    el.querySelector('[data-act=pside]').onclick = () => tryExtPasteBtn({ t, side });
                     el.querySelector('[data-act=uside]').onclick = () => tryExtPick({ t, side });
-                    el.querySelector('[data-act=zside]').onclick = () => tryZoom(t, side);
                     const sw = el.querySelector('[data-act=swap]');
-                    if (sw) sw.onclick = () => { t.idx[side] = (t.idx[side] + 1) % t.srcs.length; sw.textContent = `🔄 ${t.idx[side] + 1}/${t.srcs.length}`; tryDrawTarget(t, side, cv); };
+                    if (sw) sw.onclick = () => { if (!t.srcs.length) return; tryPushUndo(); t.idx[side] = t.idx[side] == null ? 0 : (t.idx[side] + 1) % t.srcs.length; sw.textContent = numTxt(side); tryDrawTarget(t, side, cv); trySaveSession(); };
                 }
-                card.querySelector('[data-act=zoom]').onclick = () => tryZoom(t, null);
+                card.querySelector('[data-act=zoom]').onclick = () => tryZoom(t);
                 card.querySelector('[data-act=send]').onclick = ev => trySendToPedido(t, ev.currentTarget);
                 card.querySelector('[data-act=wl]').onclick = ev => trySaveToWishlist(t, ev.currentTarget);
+                const ud = card.querySelector('[data-act=usedesign]');
+                if (ud) ud.onclick = () => { tryPushUndo(); t.srcKey = tryState.srcKey; tryAfterChange(); };
                 const redrawCard = () => { card.querySelectorAll('[data-side]').forEach(el => tryDrawTarget(t, el.dataset.side, el.querySelector('canvas'))); card.querySelector('[data-act=reset]').classList.toggle('hidden', !(t.blend || t.opacity != null)); trySaveSession(); };
-                card.querySelector('[data-act=blend]').onchange = e => { t.blend = e.target.value || null; redrawCard(); };
-                card.querySelector('[data-act=opac]').oninput = e => { t.opacity = +e.target.value; redrawCard(); };
-                card.querySelector('[data-act=reset]').onclick = () => { t.blend = null; t.opacity = null; tryRenderTargets(); };
-                const addph = card.querySelector('[data-act=addph]');
-                if (addph) addph.onclick = () => tryExtPick({ t, side: 'back' });
-                card.querySelector('[data-act=rm]').onclick = () => { tryState.targets = tryState.targets.filter(x => x !== t); tryRenderPicker(); tryRenderTargets(); };
-                card.querySelector('[data-act=dl]').onclick = () => {
-                    const cvs = [...card.querySelectorAll('canvas')], hh = Math.max(...cvs.map(c => c.height));
-                    const out = document.createElement('canvas'); out.width = cvs.reduce((a, c) => a + c.width, 0) + 20; out.height = hh;
-                    const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, out.width, out.height);
-                    let x = 0; cvs.forEach(c => { g.drawImage(c, x, (hh - c.height) / 2); x += c.width + 20; });
-                    out.toBlob(b => saveFileUniversal(`prueba_diseno_${Date.now()}.png`, b), 'image/png');
-                };
+                card.querySelector('[data-act=blend]').onchange = e => { tryPushUndo(); t.blend = e.target.value || null; redrawCard(); };
+                card.querySelector('[data-act=opac]').oninput = e => { tryPushUndoGesture('op' + t.key); t.opacity = +e.target.value; redrawCard(); };
+                card.querySelector('[data-act=reset]').onclick = () => { tryPushUndo(); t.blend = null; t.opacity = null; tryRenderTargets(); };
+                card.querySelector('[data-act=rm]').onclick = () => { tryPushUndo(); tryState.targets = tryState.targets.filter(x => x !== t); tryRenderPicker(); tryRenderTargets(); };
                 tryMarkActive();
             }
         }
@@ -8150,6 +8236,7 @@
             list.innerHTML = shown.map(({ f, i }) => {
                 const wa = String(f.whatsapp || '').replace(/[^\d]/g, '');
                 const fp = priceValuesCompat(f.precios);
+                priceHideCtx = { kind: 'ficha', f };
                 const precios = PROV_PRECIO_SECCIONES.map(sec => {
                     const rows = sec.campos.filter(c => priceShown(c) && String(fp[c.key] || '').trim()).map(c => `<div class="flex justify-between gap-2"><span class="text-zinc-500 truncate">${c.label}</span><span class="text-white font-bold shrink-0">${escapeHtml(fp[c.key])}</span></div>`).join('');
                     return rows ? `<div class="text-[9px] text-violet-300 uppercase tracking-widest font-bold pt-1">${sec.title}</div>${rows}` : '';
@@ -8174,7 +8261,7 @@
                     ${otros ? `<div class="space-y-1 border-t border-zinc-800 pt-2">${otros}</div>` : ''}
                     ${precios ? `<div class="text-xs space-y-0.5 mt-1 border-t border-zinc-800 pt-2">${precios}</div>` : ''}
                     ${String(f.envioGratisCada || '').trim() ? `<div class="text-xs text-violet-300 font-bold">🚚 Envío gratis cada ${escapeHtml(f.envioGratisCada)} productos</div>` : ''}
-                    ${f.notas ? `<div class="text-xs text-zinc-400 whitespace-pre-wrap border-t border-zinc-800 pt-2">${escapeHtml(f.notas)}</div>` : ''}
+                    ${f.notas ? (() => { const w = String(f.notas).replace(/\s+/g, ' ').trim(), short = w.split(' ').slice(0, 6).join(' '); return `<button onclick="openProvEditor('${f.id}')" class="text-left text-xs text-zinc-500 hover:text-white border-t border-zinc-800 pt-2 truncate" title="Abrir la ficha para leer la nota">📝 Nota: <span class="italic">${escapeHtml(short)}${short.length < w.length ? '…' : ''}</span></button>`; })() : ''}
                 </div>`;
             }).join('');
         };
@@ -8209,7 +8296,8 @@
         function provRenderEditorPrices(values) {
             const box = document.getElementById('prov-f-precios');
             const mkInput = key => `<input data-prov-precio="${key}" placeholder="—" class="w-24 shrink-0 text-center bg-zinc-900 text-white text-sm font-bold rounded-full px-2 py-1 border border-violet-400/30 focus:outline-none focus:border-violet-400">`;
-            const t = priceTreeHTML(PRICE_TREE, mkInput, { accent: 'text-violet-300', border: 'border-violet-400/30', secCls: 'border border-zinc-800 rounded-xl p-3', gridCls: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 items-start' });
+            priceHideCtx = { kind: 'draft' };
+            const t = priceTreeHTML(PRICE_TREE, mkInput, { area: 'editor', accent: 'text-violet-300', border: 'border-violet-400/30', secCls: 'border border-zinc-800 rounded-xl p-3', gridCls: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 items-start' });
             box.innerHTML = t.html + priceHiddenFooter(t.hiddenCount, 'text-violet-300');
             const v = priceValuesCompat(values);
             box.querySelectorAll('[data-prov-precio]').forEach(inp => { inp.value = v[inp.dataset.provPrecio] || ''; });
@@ -8224,6 +8312,7 @@
             document.getElementById('prov-f-notas').value = f.notas || '';
             document.getElementById('prov-f-paypals').innerHTML = '';
             const pps = (f.paypals || []).filter(Boolean); (pps.length ? pps : ['']).forEach(provAddPaypalInput);
+            provEditorHidden = (id ? priceHiddenListFor({ kind: 'ficha', f }) : []).slice();
             provRenderEditorPrices((f.precios) || {});
             document.getElementById('prov-otros-sugerencias').innerHTML = PROV_OTROS_SUGERENCIAS.map(x => `<option value="${x}">`).join('');
             document.getElementById('prov-f-otros').innerHTML = '';
@@ -8244,6 +8333,7 @@
                 envioGratisCada: document.getElementById('prov-f-envio').value.trim(),
                 otros: [...document.querySelectorAll('#prov-f-otros > div')].map(r => ({ etiqueta: r.querySelector('[data-otro-etq]').value.trim(), valor: r.querySelector('[data-otro-val]').value.trim() })).filter(o => o.etiqueta || o.valor),
                 notas: document.getElementById('prov-f-notas').value.trim(),
+                hiddenPrices: provEditorHidden.slice(),
             };
             const existing = provEditingId && proveedoresFichas.find(x => x.id === provEditingId);
             if (existing && provNorm(existing.nombre) !== provNorm(data.nombre)) provRenameEverywhere(existing.nombre, data.nombre);
