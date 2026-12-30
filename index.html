@@ -400,7 +400,11 @@
         <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
             <div class="lg:w-[600px] shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 space-y-3 lg:overflow-y-auto">
                 <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold">1 · Producto con el diseño</div>
-                <div id="try-src-list" class="flex gap-2 overflow-x-auto pb-2"></div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <label class="flex items-center gap-1.5 text-[11px] text-zinc-400"><input id="try-src-only" type="checkbox" onchange="tryRenderSrcList()" class="accent-pink-400"> Solo los ya recortados ✂️</label>
+                    <span id="try-src-count" class="text-[10px] text-zinc-500 ml-auto"></span>
+                </div>
+                <div id="try-src-list" class="max-h-64 overflow-y-auto pr-1 space-y-2"></div>
                 <div id="try-sides" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
                 <div class="space-y-2 border-t border-zinc-800 pt-3">
                     <label class="flex items-center gap-2 text-xs text-zinc-300"><input id="try-rmbg" type="checkbox" checked onchange="tryRefresh()" class="accent-pink-400"> Quitar el color de fondo de la camiseta</label>
@@ -420,6 +424,14 @@
                     <div class="text-[11px] uppercase tracking-widest text-pink-300 font-bold mr-2">2 · Pruébalo en otras camisetas</div>
                     <select id="try-col-select" onchange="tryRenderPicker()" class="bg-zinc-900 text-white text-xs rounded-full px-3 py-1.5 border border-zinc-700 max-w-[18rem]"></select>
                     <span class="text-[10px] text-zinc-500">Arrastra el diseño para moverlo · rueda o el control para el tamaño · 🔄 cambia la foto de ese lado</span>
+                </div>
+                <div id="try-ext-zone" ondragover="event.preventDefault(); this.classList.add('border-pink-400')" ondragleave="this.classList.remove('border-pink-400')" ondrop="tryExtDrop(event)"
+                     class="flex flex-wrap items-center gap-2 border-2 border-dashed border-pink-400/40 rounded-xl px-3 py-2.5 bg-pink-400/5 transition-colors">
+                    <span class="text-xs text-pink-200 font-bold">📋 Fotos de fuera de la web:</span>
+                    <span class="text-[11px] text-zinc-400">copia una imagen (de Google, Instagram, Yupoo…) y pulsa <b class="text-white">Ctrl+V</b> aquí, o arrástrala</span>
+                    <button onclick="tryExtPick(null)" class="ml-auto px-3 py-1.5 bg-pink-400 text-black text-[11px] font-black uppercase rounded-full hover:bg-pink-300 cursor-pointer">📁 Subir foto</button>
+                    <button onclick="tryExtPasteBtn(null)" class="px-3 py-1.5 border border-pink-400/60 text-pink-300 text-[11px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">📋 Pegar</button>
+                    <input id="try-ext-file" type="file" accept="image/*" multiple class="hidden" onchange="tryExtFiles(this.files); this.value=''">
                 </div>
                 <div id="try-picker" class="flex gap-2 overflow-x-auto pb-2 min-h-[5.5rem]"></div>
                 <div id="try-targets" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));"></div>
@@ -3621,10 +3633,12 @@
                     colSection.id = `sec-${col.id}`;
                     colSection.className = "collection-section hidden p-4 -m-4 transition-all duration-300";
 
+                    const isTryCol = col.id === 'per-cantantes' || /cantante/i.test(col.name || '');
                     const headerHTML = `
-                        <div class="flex items-center gap-4 mb-6 border-b border-zinc-800 pb-4 transition-colors">
+                        <div class="flex flex-wrap items-center gap-4 mb-6 border-b border-zinc-800 pb-4 transition-colors">
                             <div class="w-3 h-3 rounded-full bg-[#39FF14] shadow-[0_0_8px_#39FF14]"></div>
                             <h2 class="text-3xl font-black text-white tracking-wide uppercase transition-colors pointer-events-none">${col.name}</h2>
+                            ${isTryCol ? `<button onclick="openTryOn('${col.id}')" class="px-6 py-3 bg-gradient-to-r from-pink-500 to-fuchsia-500 text-white text-sm md:text-base font-black uppercase tracking-wide rounded-2xl shadow-[0_0_22px_rgba(244,114,182,0.55)] hover:shadow-[0_0_32px_rgba(244,114,182,0.85)] hover:scale-[1.03] transition-all inline-flex items-center gap-2 cursor-pointer">🎨 Probador de diseños</button>` : ''}
                             <span class="text-sm text-zinc-500 ml-auto pointer-events-none" id="count-${col.id}">0 u.</span>
                         </div>`;
 
@@ -3664,11 +3678,8 @@
                         ? `<div class="text-[11px] uppercase tracking-widest text-zinc-500 mb-3 border-t border-zinc-800 pt-4">Sin clasificar</div>`
                         : '';
 
-                    const tryBtnHTML = (col.id === 'per-cantantes' || /cantante/i.test(col.name || ''))
-                        ? `<button onclick="openTryOn('${col.id}')" class="mb-5 ml-2 px-4 py-2 border border-pink-400/60 bg-pink-400/10 text-pink-300 text-xs font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black transition-all inline-flex items-center gap-2 cursor-pointer">🎨 Probador de diseños</button>` : '';
                     colSection.innerHTML = `
                         ${headerHTML}
-                        ${tryBtnHTML}
                         <button onclick="addSubCollection('${col.id}', event)" class="mb-5 px-4 py-2 border border-[#39FF14]/60 bg-[#39FF14]/10 text-[#39FF14] text-xs font-bold uppercase rounded-full hover:bg-[#39FF14] hover:text-black transition-all flex items-center gap-2 cursor-pointer">
                             ➕ Nueva subcolección
                         </button>
@@ -7533,14 +7544,8 @@
             const ids = [colId, ...((col && col.subCols) || []).map(x => x.id)];
             const prods = [];
             ids.forEach(cid => (db[cid] || []).forEach((it, i) => prods.push({ key: cid + '|' + i, it })));
-            const list = document.getElementById('try-src-list');
-            list.innerHTML = prods.length ? prods.map((p, n) => `<button data-try-src="${n}" class="relative shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 border-zinc-700 hover:border-pink-400" title="${(p.it.related || []).length + 1} fotos"><img src="${p.it.src}" class="w-full h-full object-cover pointer-events-none">${(p.it.designFront || p.it.designBack) ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}${(p.it.related || []).length ? `<span class="absolute bottom-0.5 left-0.5 text-[9px] bg-black/70 text-white rounded px-1">${(p.it.related || []).length + 1}</span>` : ''}</button>`).join('')
-                : '<p class="text-zinc-500 text-sm">Esta colección aún no tiene fotos.</p>';
-            list.querySelectorAll('[data-try-src]').forEach(b => b.onclick = () => {
-                list.querySelectorAll('[data-try-src]').forEach(x => x.classList.replace('border-pink-400', 'border-zinc-700'));
-                b.classList.replace('border-zinc-700', 'border-pink-400');
-                trySelectProduct(prods[+b.dataset.trySrc].key);
-            });
+            tryState.srcGroups = [[col ? col.name : '', colId], ...((col && col.subCols) || []).map(x => [x.name, x.id])];
+            tryRenderSrcList();
             const sel = document.getElementById('try-col-select'), opts = [];
             structure.forEach(g => g.collections.forEach(c => { opts.push([c.id, `${g.groupTitle} · ${c.name}`]); (c.subCols || []).forEach(x => opts.push([x.id, `${g.groupTitle} · ${c.name} › ${x.name}`])); }));
             sel.innerHTML = opts.map(([id, n]) => `<option value="${id}">${escapeHtml(n)}</option>`).join('');
@@ -7548,8 +7553,73 @@
             if (firstOther) sel.value = firstOther[0];
             document.getElementById('try-sides').innerHTML = '';
             tryRenderPicker();
-            if (prods.length) list.querySelector('[data-try-src]').click(); else tryRenderTargets();
+            const first = document.querySelector('#try-src-list [data-try-src]');
+            if (first) first.click(); else tryRenderTargets();
         };
+        // Lista de todos los productos de la colección (y de sus subcolecciones), en rejilla para verlos todos a la vez.
+        window.tryRenderSrcList = function() {
+            const list = document.getElementById('try-src-list'), only = document.getElementById('try-src-only').checked;
+            let total = 0;
+            const html = (tryState.srcGroups || []).map(([name, cid], gi) => {
+                const prods = (db[cid] || []).map((it, i) => ({ key: cid + '|' + i, it })).filter(p => !only || p.it.designFront || p.it.designBack);
+                total += prods.length;
+                if (!prods.length) return '';
+                return `${gi ? `<div class="text-[10px] uppercase tracking-widest text-zinc-500 pt-1">› ${escapeHtml(name)}</div>` : ''}
+                    <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr));">${prods.map(p => `<button data-try-src="${p.key}" class="relative aspect-[4/5] rounded-lg overflow-hidden border-2 ${p.key === tryState.srcKey ? 'border-pink-400' : 'border-zinc-700 hover:border-pink-400'}" title="${(p.it.related || []).length + 1} fotos"><img src="${p.it.src}" loading="lazy" class="w-full h-full object-cover pointer-events-none">${(p.it.designFront || p.it.designBack) ? '<span class="absolute top-0.5 right-0.5 text-[10px]">✂️</span>' : ''}${(p.it.related || []).length ? `<span class="absolute bottom-0.5 left-0.5 text-[9px] bg-black/70 text-white rounded px-1">${(p.it.related || []).length + 1}</span>` : ''}</button>`).join('')}</div>`;
+            }).join('');
+            list.innerHTML = html || `<p class="text-zinc-500 text-sm">${only ? 'Aún no has recortado ningún diseño.' : 'Esta colección aún no tiene fotos.'}</p>`;
+            document.getElementById('try-src-count').textContent = total + ' diseños';
+            list.querySelectorAll('[data-try-src]').forEach(b => b.onclick = () => {
+                list.querySelectorAll('[data-try-src]').forEach(x => x.classList.replace('border-pink-400', 'border-zinc-700'));
+                b.classList.replace('border-zinc-700', 'border-pink-400');
+                trySelectProduct(b.dataset.trySrc);
+            });
+        };
+        // ---- Fotos de fuera de la web para probar los diseños (solo en esta sesión, no se guardan en la wishlist) ----
+        let tryExtTarget = null; // tarjeta externa a la que añadir la siguiente foto (para su lado trasero)
+        let tryExtN = 0;
+        const tryIsOpen = () => !document.getElementById('try-modal').classList.contains('hidden');
+        function tryFileToDataURL(file) {
+            return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); })
+                .then(async url => { const im = await tryLoadImg(url), mx = 1400, f = Math.min(1, mx / Math.max(im.naturalWidth, im.naturalHeight)); if (f >= 1) return url;
+                    const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * f); c.height = Math.round(im.naturalHeight * f); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.9); });
+        }
+        async function tryAddExternal(urls) {
+            if (!urls.length) return;
+            if (tryExtTarget && tryState.targets.includes(tryExtTarget)) {
+                const t = tryExtTarget; tryExtTarget = null;
+                t.srcs.push(...urls); if (t.srcs.length > 1 && t.idx.back === 0) t.idx.back = 1;
+            } else {
+                tryExtTarget = null;
+                urls.forEach(u => tryState.targets.unshift({ key: 'ext-' + (++tryExtN), ext: true, srcs: [u], idx: { front: 0, back: 0 }, img: {}, pos: { front: { x: 0.5, y: 0.42, s: 0.36 }, back: { x: 0.5, y: 0.42, s: 0.5 } } }));
+            }
+            tryRenderTargets();
+        }
+        window.tryExtFiles = async function(files) {
+            const imgs = [...(files || [])].filter(f => /^image\//.test(f.type));
+            const urls = []; for (const f of imgs) { try { urls.push(await tryFileToDataURL(f)); } catch (e) {} }
+            tryAddExternal(urls);
+        };
+        window.tryExtPick = function(t) { tryExtTarget = t; document.getElementById('try-ext-file').click(); };
+        window.tryExtDrop = function(e) { e.preventDefault(); e.currentTarget.classList.remove('border-pink-400'); tryExtFiles(e.dataTransfer.files); };
+        window.tryExtPasteBtn = async function(t) {
+            tryExtTarget = t;
+            try {
+                const items = await navigator.clipboard.read(), files = [];
+                for (const it of items) { const ty = it.types.find(x => x.startsWith('image/')); if (ty) files.push(new File([await it.getType(ty)], 'pegada', { type: ty })); }
+                if (files.length) return tryExtFiles(files);
+                openConfirmNotice('No hay ninguna imagen copiada. Copia una imagen (clic derecho › Copiar imagen) y vuelve a pulsar 📋 Pegar, o pulsa Ctrl+V.', () => {}, null, { confirmLabel: 'ENTENDIDO' });
+            } catch (e) {
+                openConfirmNotice('El navegador no deja leer el portapapeles con el botón. Pulsa Ctrl+V (en el móvil: mantén pulsado y "Pegar"), o usa 📁 Subir foto.', () => {}, null, { confirmLabel: 'ENTENDIDO' });
+            }
+        };
+        document.addEventListener('paste', e => {
+            if (!tryIsOpen()) return;
+            const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter(f => /^image\//.test(f.type));
+            if (!files.length) return;
+            e.preventDefault(); e.stopImmediatePropagation();
+            tryExtFiles(files);
+        }, true);
         window.closeTryOn = function() { const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
         async function trySelectProduct(key) {
             const it = tryItem(key); if (!it) return;
@@ -7641,11 +7711,11 @@
             if (!tryState.bg[side]) tryState.bg[side] = tryAutoBg(out);
             st.rect = null; tryDrawCrop(side);
             tryState.cache = {}; saveDBQuiet();
-            tryRenderDesigns(); tryRenderTargets();
+            tryRenderSrcList(); tryRenderDesigns(); tryRenderTargets();
         };
         window.tryRemoveDesign = function(side) {
             const item = tryItem(tryState.srcKey); if (!item) return;
-            delete item[tryDesignKey(side)]; tryState.cache = {}; saveDBQuiet(); tryRenderDesigns(); tryRenderTargets();
+            delete item[tryDesignKey(side)]; tryState.cache = {}; saveDBQuiet(); tryRenderSrcList(); tryRenderDesigns(); tryRenderTargets();
         };
         async function tryProcessed(side) {
             const item = tryItem(tryState.srcKey), url = item && item[tryDesignKey(side)];
@@ -7717,8 +7787,10 @@
             const box = document.getElementById('try-targets'); if (!box) return;
             const item = tryItem(tryState.srcKey), hasAny = item && (item.designFront || item.designBack);
             if (!tryState.targets.length) { box.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${hasAny ? 'Elige arriba camisetas de otras colecciones para ver cómo quedan los diseños frontal y trasero.' : 'Primero recorta a la izquierda el diseño frontal y el trasero, y luego elige camisetas arriba.'}</p>`; return; }
+            const gen = tryState.renderGen = (tryState.renderGen || 0) + 1; // si empieza otro repintado, este se abandona
             box.innerHTML = '';
             for (const t of tryState.targets) {
+                if (gen !== tryState.renderGen) return;
                 const card = document.createElement('div');
                 card.className = 'bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col';
                 card.innerHTML = `<div class="grid grid-cols-2 gap-px bg-zinc-800">${TRY_SIDES.map(([side, label]) => `
@@ -7729,6 +7801,7 @@
                             <div class="flex items-center gap-1 px-2 py-1"><span class="text-[9px] text-zinc-500">Tamaño</span><input type="range" min="8" max="95" class="flex-1 min-w-0 accent-pink-400"></div>
                         </div>`).join('')}</div>
                     <div class="flex items-center justify-end gap-3 px-2 py-1.5 border-t border-zinc-800">
+                        ${t.ext ? `<span class="mr-auto text-[10px] text-pink-300 font-bold uppercase">📋 Foto de fuera</span><button data-act="addph" class="text-xs text-zinc-400 hover:text-white" title="Añadir otra foto (p. ej. la parte de atrás) a esta camiseta">➕ Foto trasera</button>` : ''}
                         <button data-act="dl" class="text-xs text-zinc-400 hover:text-white" title="Descargar esta prueba (frontal + trasera)">⬇️ Descargar</button>
                         <button data-act="rm" class="del-x-btn" title="Quitar de la prueba">✕</button>
                     </div>`;
@@ -7737,6 +7810,7 @@
                     const el = card.querySelector(`[data-side="${side}"]`), cv = el.querySelector('canvas'), range = el.querySelector('input');
                     range.value = Math.round(t.pos[side].s * 100);
                     await tryDrawTarget(t, side, cv);
+                    if (gen !== tryState.renderGen) { card.remove(); return; }
                     range.oninput = () => { t.pos[side].s = range.value / 100; tryDrawTarget(t, side, cv); };
                     cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); tryDrawTarget(t, side, cv); }, { passive: false });
                     let drag = null;
@@ -7750,6 +7824,8 @@
                     const sw = el.querySelector('[data-act=swap]');
                     if (sw) sw.onclick = () => { t.idx[side] = (t.idx[side] + 1) % t.srcs.length; sw.textContent = `🔄 ${t.idx[side] + 1}/${t.srcs.length}`; tryDrawTarget(t, side, cv); };
                 }
+                const addph = card.querySelector('[data-act=addph]');
+                if (addph) addph.onclick = () => tryExtPick(t);
                 card.querySelector('[data-act=rm]').onclick = () => { tryState.targets = tryState.targets.filter(x => x !== t); tryRenderPicker(); tryRenderTargets(); };
                 card.querySelector('[data-act=dl]').onclick = () => {
                     const cvs = [...card.querySelectorAll('canvas')], hh = Math.max(...cvs.map(c => c.height));
