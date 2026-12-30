@@ -3457,6 +3457,14 @@
         let folderDragSrc = null;
         window.folderDragStart = function(e, groupId, folderId) { folderDragSrc = { groupId, folderId }; e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); };
         window.folderDragOver = function(e) { if (folderDragSrc || collectionDragSrc) { e.preventDefault(); e.currentTarget.classList.add('sidebar-drag-over'); } };
+        window.moveFolder = function(groupId, folderId, dir, e) {
+            if (e) { e.stopPropagation(); e.preventDefault(); }
+            const group = structure.find(g => g.groupId === groupId); if (!group || !Array.isArray(group.folders)) return;
+            const from = group.folders.findIndex(f => f.id === folderId), to = from + dir;
+            if (from < 0 || to < 0 || to >= group.folders.length) return;
+            const [m] = group.folders.splice(from, 1); group.folders.splice(to, 0, m);
+            saveStructure(); init();
+        };
         window.folderDragLeave = function(e) { e.currentTarget.classList.remove('sidebar-drag-over'); };
         window.folderDrop = function(e, groupId, targetFolderId) {
             e.preventDefault(); e.stopPropagation();
@@ -3578,18 +3586,21 @@
                     const childrenHTML = children.map(c => `<li>${buildCollectionLinkHTML(group, c)}</li>`).join('');
                     const folderLi = document.createElement('li');
                     folderLi.innerHTML = `
-                        <div ondragover="folderDragOver(event)" ondragleave="folderDragLeave(event)" ondrop="folderDrop(event, '${group.groupId}', '${folder.id}')"
-                             class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-full hover:bg-zinc-900 transition-all group select-none">
+                        <div draggable="true" ondragstart="folderDragStart(event, '${group.groupId}', '${folder.id}')" ondragover="folderDragOver(event)" ondragleave="folderDragLeave(event)" ondrop="folderDrop(event, '${group.groupId}', '${folder.id}')"
+                             class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-full hover:bg-zinc-900 transition-all group select-none cursor-grab active:cursor-grabbing" title="Arrastra para reordenar la carpeta">
                             <button onclick="toggleFolderCollapsed('${folder.id}', event)" ondblclick="event.stopPropagation(); openInput('edit-folder', '${group.groupId}', '${folder.id}', event)" title="Doble clic para renombrar" class="flex items-center gap-1.5 min-w-0 flex-1 text-sm font-bold text-zinc-300 hover:text-[#39FF14] transition-colors text-left">
                                 <span id="folderchev-${folder.id}" class="text-[10px] shrink-0">${isFolderCollapsed ? '▸' : '▾'}</span>
                                 <span class="shrink-0">${folder.emoji || '📁'}</span>
                                 <span class="truncate">${folder.name}</span>
                             </button>
-                            <div class="hidden group-hover:flex items-center gap-1 shrink-0">
-                                <span draggable="true" ondragstart="folderDragStart(event, '${group.groupId}', '${folder.id}')" class="text-zinc-600 hover:text-zinc-400 cursor-grab opacity-0 group-hover:opacity-100 transition-opacity" title="Arrastra para reordenar la carpeta">⠿</span>
-                                <button onclick="openInput('set-folder-emoji', '${group.groupId}', '${folder.id}', event)" class="text-zinc-600 hover:text-blue-400 text-xs p-0.5 opacity-0 group-hover:opacity-100 transition-opacity" title="Elegir emoji de la carpeta">😀</button>
-                                <button onclick="openInput('edit-folder', '${group.groupId}', '${folder.id}', event)" class="text-zinc-600 hover:text-blue-400 text-xs p-0.5 opacity-0 group-hover:opacity-100 transition-opacity" title="Renombrar carpeta">✏️</button>
-                                <button onclick="deleteFolder('${group.groupId}', '${folder.id}', event)" class="del-x-btn opacity-0 group-hover:opacity-100 transition-opacity" title="Eliminar carpeta (las colecciones no se borran)">✕</button>
+                            <div class="flex items-center shrink-0">
+                                <button onclick="moveFolder('${group.groupId}', '${folder.id}', -1, event)" class="text-zinc-600 hover:text-[#39FF14] text-[10px] px-0.5 ${folders[0] === folder ? 'opacity-20 pointer-events-none' : ''}" title="Subir carpeta">▲</button>
+                                <button onclick="moveFolder('${group.groupId}', '${folder.id}', 1, event)" class="text-zinc-600 hover:text-[#39FF14] text-[10px] px-0.5 ${folders[folders.length - 1] === folder ? 'opacity-20 pointer-events-none' : ''}" title="Bajar carpeta">▼</button>
+                            </div>
+                            <div class="hidden group-hover:flex [@media(hover:none)]:flex items-center gap-1 shrink-0">
+                                <button onclick="openInput('set-folder-emoji', '${group.groupId}', '${folder.id}', event)" class="text-zinc-600 hover:text-blue-400 text-xs p-0.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity" title="Elegir emoji de la carpeta">😀</button>
+                                <button onclick="openInput('edit-folder', '${group.groupId}', '${folder.id}', event)" class="text-zinc-600 hover:text-blue-400 text-xs p-0.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity" title="Renombrar carpeta">✏️</button>
+                                <button onclick="deleteFolder('${group.groupId}', '${folder.id}', event)" class="del-x-btn opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity" title="Eliminar carpeta (las colecciones no se borran)">✕</button>
                             </div>
                         </div>
                         <ul id="folderlist-${folder.id}" class="ml-5 mt-1 space-y-1 border-l border-zinc-800 pl-2 ${isFolderCollapsed ? 'hidden' : ''}">
@@ -7387,7 +7398,7 @@
                 const items = sec.items.map(it => {
                     const gid = priceGroupId(it), hid = isPriceHidden(gid); if (hid) hiddenCount++;
                     const subs = it.subs || [], open = priceOpenGroups.has(gid);
-                    const toggle = subs.length ? `<button type="button" onclick="togglePriceGroup('${gid}')" class="shrink-0 text-[10px] font-bold ${o.accent} hover:text-white cursor-pointer px-1" title="${open ? 'Cerrar' : 'Ver'} variantes">${open ? '▴' : '▾'} ${subs.length}</button>` : '';
+                    const toggle = subs.length ? `<button type="button" onclick="togglePriceGroup('${gid}')" class="shrink-0 text-[10px] font-bold uppercase ${o.accent} border ${o.border} rounded-full px-2 py-0.5 hover:text-white cursor-pointer whitespace-nowrap" title="${open ? 'Cerrar' : 'Ver'} variantes">${open ? '▴' : '▾'} ${subs.length === 1 ? subs[0].label : subs.length + ' tipos'}</button>` : '';
                     const lbl = subs.length ? `<button type="button" onclick="togglePriceGroup('${gid}')" class="text-left text-xs text-zinc-300 uppercase flex-1 cursor-pointer hover:text-white">${it.label}</button>` : `<label class="text-xs text-zinc-300 uppercase flex-1">${it.label}</label>`;
                     const subRows = subs.map(x => {
                         const sh = isPriceHidden(x.key); if (sh) hiddenCount++;
