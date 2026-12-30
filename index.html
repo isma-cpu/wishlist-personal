@@ -7538,8 +7538,57 @@
         const tryLoadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
         function tryItem(key) { if (!key) return null; const [c, i] = key.split('|'); return db[c] && db[c][+i] || null; }
         const tryDesignKey = side => side === 'front' ? 'designFront' : 'designBack';
-        window.openTryOn = function(colId) {
+        // ---- Lo que llevabas en el probador se guarda (en este dispositivo) y se recupera al volver a abrirlo ----
+        const TRY_SESSION_KEY = 'tryon_session_v1';
+        const tryFp = src => src ? (src.length + ':' + src.slice(-48)) : '';
+        let trySaveTimer = null, tryRestoring = false;
+        function trySaveSession(now) {
+            if (tryRestoring || !tryState.colId) return;
+            clearTimeout(trySaveTimer);
+            const run = () => {
+                const v = id => document.getElementById(id);
+                const data = {
+                    colId: tryState.colId,
+                    srcKey: tryState.srcKey, srcFp: tryFp((tryItem(tryState.srcKey) || {}).src),
+                    pickCol: v('try-col-select').value,
+                    opts: { rmbg: v('try-rmbg').checked, tol: v('try-tol').value, blend: v('try-blend').value, opacity: v('try-opacity').value, only: v('try-src-only').checked },
+                    targets: tryState.targets.map(t => ({ key: t.key, ext: !!t.ext, fp: t.ext ? '' : tryFp(t.srcs[0]), srcs: t.ext ? t.srcs : null, idx: t.idx, pos: t.pos }))
+                };
+                localforage.setItem(TRY_SESSION_KEY, data).catch(() => {});
+            };
+            if (now) run(); else trySaveTimer = setTimeout(run, 500);
+        }
+        // Busca un producto de la wishlist por su clave "col|índice"; si se ha movido, por su foto.
+        function tryFindKey(key, fp) {
+            if (!key) return null;
+            const [c, i] = key.split('|'), list = db[c] || [];
+            if (list[+i] && (!fp || tryFp(list[+i].src) === fp)) return key;
+            if (!fp) return null;
+            const j = list.findIndex(x => tryFp(x.src) === fp);
+            return j >= 0 ? c + '|' + j : null;
+        }
+        window.addEventListener('pagehide', () => { if (tryIsOpen()) trySaveSession(true); });
+        window.openTryOn = async function(colId) {
+            let saved = null;
+            try { saved = await localforage.getItem(TRY_SESSION_KEY); } catch (e) {}
+            if (saved && saved.colId !== colId) saved = null;
+            tryRestoring = true;
             tryState.colId = colId; tryState.targets = []; tryState.cache = {}; tryState.srcKey = null;
+            if (saved) {
+                const v = id => document.getElementById(id), o = saved.opts || {};
+                if (o.rmbg != null) v('try-rmbg').checked = !!o.rmbg;
+                if (o.tol) v('try-tol').value = o.tol;
+                if (o.blend) v('try-blend').value = o.blend;
+                if (o.opacity) v('try-opacity').value = o.opacity;
+                v('try-src-only').checked = !!o.only;
+                (saved.targets || []).forEach(st => {
+                    if (st.ext) { if (Array.isArray(st.srcs) && st.srcs.length) { tryState.targets.push({ key: st.key, ext: true, srcs: st.srcs, idx: st.idx, pos: st.pos, img: {} }); const n = +String(st.key).replace('ext-', ''); if (n > tryExtN) tryExtN = n; } return; }
+                    const k = tryFindKey(st.key, st.fp); if (!k) return;
+                    const [c, i] = k.split('|'), it = db[c][+i], srcs = [it.src, ...(it.related || [])];
+                    const idx = { front: Math.min(st.idx.front || 0, srcs.length - 1), back: Math.min(st.idx.back || 0, srcs.length - 1) };
+                    tryState.targets.push({ key: k, srcs, idx, pos: st.pos, img: {} });
+                });
+            }
             const m = document.getElementById('try-modal'); m.classList.remove('hidden'); m.classList.add('flex'); document.body.classList.add('try-open');
             document.body.style.overflow = 'hidden';
             const col = structure.flatMap(g => g.collections).find(c => c.id === colId);
@@ -7553,9 +7602,12 @@
             sel.innerHTML = opts.map(([id, n]) => `<option value="${id}">${escapeHtml(n)}</option>`).join('');
             const firstOther = opts.find(([id]) => !ids.includes(id) && (db[id] || []).length);
             if (firstOther) sel.value = firstOther[0];
+            if (saved && saved.pickCol && opts.some(([id]) => id === saved.pickCol)) sel.value = saved.pickCol;
             document.getElementById('try-sides').innerHTML = '';
             tryRenderPicker();
-            const first = document.querySelector('#try-src-list [data-try-src]');
+            const want = saved && tryFindKey(saved.srcKey, saved.srcFp);
+            const first = (want && document.querySelector(`#try-src-list [data-try-src="${want}"]`)) || document.querySelector('#try-src-list [data-try-src]');
+            tryRestoring = false;
             if (first) first.click(); else tryRenderTargets();
         };
         // Lista de todos los productos de la colección (y de sus subcolecciones), en rejilla para verlos todos a la vez.
@@ -7668,10 +7720,10 @@
             if (e.target.closest('#try-targets [data-side]') || e.target.closest('#try-zoom') || !e.target.closest('#try-modal')) return;
             tryActiveSide = null; tryMarkActive();
         }, true);
-        window.closeTryOn = function() { tryActiveSide = null; document.body.classList.remove('try-open'); const z = document.getElementById('try-zoom'); if (z) z.classList.add('hidden'); const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
+        window.closeTryOn = function() { trySaveSession(true); tryActiveSide = null; document.body.classList.remove('try-open'); const z = document.getElementById('try-zoom'); if (z) z.classList.add('hidden'); const m = document.getElementById('try-modal'); m.classList.add('hidden'); m.classList.remove('flex'); document.body.style.overflow = 'auto'; };
         async function trySelectProduct(key) {
             const it = tryItem(key); if (!it) return;
-            tryState.srcKey = key; tryState.imgs = [it.src, ...(it.related || [])]; tryState.bg = {}; tryState.cache = {};
+            tryState.srcKey = key; tryState.imgs = [it.src, ...(it.related || [])]; tryState.bg = {}; tryState.cache = {}; trySaveSession();
             const fi = Number.isInteger(it.designFrontImg) && it.designFrontImg < tryState.imgs.length ? it.designFrontImg : 0;
             const bi = Number.isInteger(it.designBackImg) && it.designBackImg < tryState.imgs.length ? it.designBackImg : (tryState.imgs.length > 1 ? 1 : 0);
             tryState.sides = { front: { imgIdx: fi }, back: { imgIdx: bi } };
@@ -7680,7 +7732,8 @@
                 <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2 space-y-2" data-try-side="${side}">
                     <div class="flex items-center gap-2"><span class="text-xs font-black text-pink-300 uppercase">${label}</span><span class="text-[10px] text-zinc-500">elige la foto ↓</span></div>
                     <div class="flex gap-1.5 overflow-x-auto pb-1" data-role="thumbs"></div>
-                    <canvas data-role="crop" class="block w-full rounded-lg cursor-crosshair touch-none bg-zinc-900"></canvas>
+                    <div class="relative"><canvas data-role="crop" class="block w-full rounded-lg cursor-crosshair touch-none bg-zinc-900 transition-shadow"></canvas>
+                        <div data-role="hint" class="hidden absolute inset-x-2 top-2 text-center text-[11px] font-bold bg-black/80 text-pink-200 rounded-lg px-2 py-1 pointer-events-none">Arrastra sobre la foto para marcar el dibujo</div></div>
                     <button data-role="cut" class="w-full px-3 py-1.5 bg-pink-400/15 border border-pink-400/60 text-pink-300 text-[11px] font-bold uppercase rounded-full hover:bg-pink-400 hover:text-black cursor-pointer">✂️ Recortar ${label.toLowerCase()}</button>
                     <div class="flex items-center gap-2"><div data-role="result" class="flex-1 h-32 rounded-lg border border-zinc-800 bg-[repeating-conic-gradient(#222_0_25%,#111_0_50%)] bg-[length:16px_16px] flex items-center justify-center overflow-hidden relative"></div></div>
                     <div class="flex items-center gap-1.5 text-[10px] text-zinc-500">Fondo a quitar <span data-role="swatch" class="w-4 h-4 rounded-full border border-zinc-600"></span><span>(toca la foto para elegirlo)</span></div>
@@ -7703,6 +7756,12 @@
         async function tryLoadSideImg(side) {
             const st = tryState.sides[side];
             st.img = await tryLoadImg(tryState.imgs[st.imgIdx]);
+            const it = tryItem(tryState.srcKey), saved = it && it[side === 'front' ? 'designFrontRect' : 'designBackRect'];
+            const savedIdx = it && it[side === 'front' ? 'designFrontImg' : 'designBackImg'];
+            if (!st.rect && Array.isArray(saved) && savedIdx === st.imgIdx) {
+                const sc = Math.min(1, 700 / st.img.naturalWidth), W = Math.round(st.img.naturalWidth * sc), H = Math.round(st.img.naturalHeight * sc);
+                st.rect = { x: saved[0] * W, y: saved[1] * H, w: saved[2] * W, h: saved[3] * H };
+            }
             tryDrawCrop(side);
         }
         function tryDrawCrop(side) {
@@ -7749,15 +7808,22 @@
         window.tryUseCrop = function(side) {
             const st = tryState.sides[side], im = st.img, r = st.rect, item = tryItem(tryState.srcKey);
             if (!im || !item) return;
-            if (!r || r.w < 8 || r.h < 8) { openConfirmNotice(`Primero arrastra sobre la foto ${side === 'front' ? 'frontal' : 'trasera'} para marcar el dibujo que quieres recortar.`, () => {}, null, { confirmLabel: 'ENTENDIDO' }); return; }
+            if (!r || r.w < 3 || r.h < 3) {
+                // sin ventana de aviso: solo se resalta la foto un momento
+                const c = trySideEl(side, 'crop'), hint = trySideEl(side, 'hint');
+                if (c) { c.classList.add('ring-4', 'ring-pink-400'); setTimeout(() => c.classList.remove('ring-4', 'ring-pink-400'), 1400); }
+                if (hint) { hint.classList.remove('hidden'); setTimeout(() => hint.classList.add('hidden'), 2200); }
+                return;
+            }
             const c = trySideEl(side, 'crop'), k = im.naturalWidth / c.width;
             const out = document.createElement('canvas'); out.width = Math.round(r.w * k); out.height = Math.round(r.h * k);
             const mx = 900; if (out.width > mx || out.height > mx) { const f = mx / Math.max(out.width, out.height); out.width = Math.round(out.width * f); out.height = Math.round(out.height * f); }
             out.getContext('2d').drawImage(im, r.x * k, r.y * k, r.w * k, r.h * k, 0, 0, out.width, out.height);
             item[tryDesignKey(side)] = out.toDataURL('image/png');
             item[side === 'front' ? 'designFrontImg' : 'designBackImg'] = st.imgIdx;
+            item[side === 'front' ? 'designFrontRect' : 'designBackRect'] = [r.x / c.width, r.y / c.height, r.w / c.width, r.h / c.height].map(v => Math.round(v * 10000) / 10000);
             if (!tryState.bg[side]) tryState.bg[side] = tryAutoBg(out);
-            st.rect = null; tryDrawCrop(side);
+            tryDrawCrop(side); // el recuadro se queda marcado: se puede ajustar y volver a recortar
             tryState.cache = {}; saveDBQuiet();
             tryRenderSrcList(); tryRenderDesigns(); tryRenderTargets();
         };
@@ -7818,6 +7884,7 @@
             }
         }
         window.tryRefresh = function() { tryState.cache = {}; tryRenderDesigns(); tryRenderTargets(); };
+        document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#try-modal')) trySaveSession(); }, true);
         window.tryRenderPicker = function() {
             const cid = document.getElementById('try-col-select').value, box = document.getElementById('try-picker');
             const items = db[cid] || [];
@@ -7849,7 +7916,7 @@
         }
         // Mover (arrastrar) y cambiar el tamaño (rueda o control) del diseño sobre una camiseta de prueba.
         function tryWireTargetCanvas(t, side, cv, range, maxDim, onChange) {
-            const redraw = () => { tryDrawTarget(t, side, cv, maxDim); if (onChange) onChange(); };
+            const redraw = () => { tryDrawTarget(t, side, cv, maxDim); trySaveSession(); if (onChange) onChange(); };
             range.value = Math.round(t.pos[side].s * 100);
             range.oninput = () => { t.pos[side].s = range.value / 100; redraw(); };
             cv.addEventListener('wheel', e => { e.preventDefault(); const p = t.pos[side]; p.s = Math.max(0.08, Math.min(0.95, p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06))); range.value = Math.round(p.s * 100); redraw(); }, { passive: false });
@@ -7897,6 +7964,7 @@
             const item = tryItem(tryState.srcKey), hasAny = item && (item.designFront || item.designBack);
             if (!tryState.targets.length) { box.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${hasAny ? 'Elige arriba camisetas de otras colecciones para ver cómo quedan los diseños frontal y trasero.' : 'Primero recorta a la izquierda el diseño frontal y el trasero, y luego elige camisetas arriba.'}</p>`; return; }
             const gen = tryState.renderGen = (tryState.renderGen || 0) + 1; // si empieza otro repintado, este se abandona
+            trySaveSession();
             box.innerHTML = '';
             for (const t of tryState.targets) {
                 if (gen !== tryState.renderGen) return;
